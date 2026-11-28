@@ -21,27 +21,24 @@ npm test                    # builds the TypeScript, then runs the node:test sui
 
 ## Branching model
 
-This project uses a git-flow style workflow.
+This project uses trunk-based development: `main` is the only long-lived branch. Work happens on short-lived
+topic branches that are merged back into `main`.
 
 ```
-main      ●─────────────────────●──────────────●───────  stable, every commit is a release
-           \                   / \             /
-release     \          ●──●───   \       ●────             release/x.y.z  (version bump, changelog)
-             \        /           \     /
-develop       ●──●──●──────●───●───●───●───●──────────●──  integration branch
-               \  /  \    /   /
-feature         ●●    ●──●   ●                             feature/*, fix/*, refactor/*, ...
+main      ●──●──●──────●───●──●──────────●──●──●──────  always builds, tags vX.Y.Z
+           \  /  \    /   /    \        /
+topic       ●●    ●──●   ●      \      /                feature/*, fix/*, refactor/*, ...
+                                 \    /
+release                           ●──●                   release/x.y.z  (version bump, changelog)
 ```
 
 | branch | created from | merged into | purpose |
 |---|---|---|---|
-| `main` | | | released code only. Tagged `vX.Y.Z`. Never commit here directly. |
-| `develop` | `main` | `release/*` | integration branch, always builds and passes tests |
-| `feature/<name>` | `develop` | `develop` | new functionality |
-| `fix/<name>` | `develop` | `develop` | bug fix for unreleased code |
-| `refactor/<name>`, `chore/<name>`, `docs/<name>`, `test/<name>`, `ci/<name>`, `build/<name>` | `develop` | `develop` | everything else, named after the commit type |
-| `release/<x.y.z>` | `develop` | `main` **and** `develop` | freeze, bump version, update the changelog, final checks |
-| `hotfix/<x.y.z>` | `main` | `main` **and** `develop` | urgent fix for a released version |
+| `main` | | | always builds and passes tests. Released versions are tagged `vX.Y.Z`. Never commit here directly. |
+| `feature/<name>` | `main` | `main` | new functionality |
+| `fix/<name>` | `main` | `main` | bug fix, including urgent fixes (followed by a patch release) |
+| `refactor/<name>`, `chore/<name>`, `docs/<name>`, `test/<name>`, `ci/<name>`, `build/<name>` | `main` | `main` | everything else, named after the commit type |
+| `release/<x.y.z>` | `main` | `main` | freeze, bump version, update the changelog, final checks |
 
 Rules:
 
@@ -65,7 +62,7 @@ fix(monitor): discard in-flight probes after stop()
 ## Cutting a release
 
 ```bash
-git checkout -b release/2.2.0 develop
+git checkout -b release/2.2.0 main
 # bump "version" in package.json, move the [Unreleased] entries in CHANGELOG.md under the new version
 npm test
 git commit -am "chore: release 2.2.0"
@@ -73,12 +70,9 @@ git commit -am "chore: release 2.2.0"
 git checkout main
 git merge --no-ff release/2.2.0 -m "Merge branch 'release/2.2.0'"
 git tag -a v2.2.0 -m "v2.2.0"
-
-git checkout develop
-git merge --no-ff main -m "Merge branch 'main' into develop"
 git branch -d release/2.2.0
 
-git push origin main develop --follow-tags
+git push origin main --follow-tags
 ```
 
 Pushing the tag starts the **Release** workflow (`.github/workflows/release.yml`). Nothing else is needed:
