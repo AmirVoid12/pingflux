@@ -1,0 +1,16 @@
+# Normalize line endings: LF in the repo, LF in the working tree on every OS.
+# (Windows contributors: this keeps C/TS diffs clean and shell scripts runnable.)
+* text=auto eol=lf
+
+*.ts   text eol=lf
+*.js   text eol=lf
+*.c    text eol=lf
+*.h    text eol=lf
+*.gyp  text eol=lf
+*.json text eol=lf
+*.md   text eol=lf
+*.yml  text eol=lf
+
+# Never treat these as text
+*.node binary
+*.png  binary
