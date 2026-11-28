@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.1.2] - 2026-11-28
+
+### Changed
+- New pingflux logo (`assets/logo.svg`), shown in the README on GitHub and on the npm package page.
+- The repository now uses a single `main` branch (trunk-based); `CONTRIBUTING.md` and the CI triggers were updated accordingly.
+
 ## [2.1.1] - 2026-11-28
 
 ### Added
@@ -58,7 +64,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Initial releases: HTTP, HTTPS, TCP, UDP, DNS and ICMP probes with an event-driven monitor.
 
-[Unreleased]: https://github.com/AmirVoid12/pingflux/compare/v2.1.1...main
+[Unreleased]: https://github.com/AmirVoid12/pingflux/compare/v2.1.2...main
+[2.1.2]: https://github.com/AmirVoid12/pingflux/compare/v2.1.1...v2.1.2
 [2.1.1]: https://github.com/AmirVoid12/pingflux/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/AmirVoid12/pingflux/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/AmirVoid12/pingflux/compare/v1.0.3...v2.0.0
