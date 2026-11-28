@@ -37,7 +37,20 @@ jobs:
 
       # devDependencies are needed for the TypeScript build; `install` also compiles the native addon.
       - name: Install (builds the native addon)
-        run: npm install --include=dev
+        id: install
+        shell: bash
+        run: |
+          set -o pipefail
+          npm install --include=dev 2>&1 | tee install.log
+
+      # The compiler / node-gyp error is buried in the job log; repeat its tail as an annotation
+      # so it shows on the run summary page.
+      - name: Show the end of the install log
+        if: failure() && steps.install.outcome == 'failure'
+        shell: bash
+        run: |
+          msg="$(tail -n 60 install.log | sed 's/%/%25/g; s/\r//g' | awk '{printf "%s%%0A", $0}')"
+          echo "::error title=npm install failed::${msg}"
 
       - name: Build and test
         run: npm test
