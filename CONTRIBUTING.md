@@ -81,8 +81,25 @@ git branch -d release/2.2.0
 git push origin main develop --follow-tags
 ```
 
-Pushing the tag starts the **Prebuilds** workflow. Download its combined `prebuilds` artifact into
-`./prebuilds` and run `npm publish`.
+Pushing the tag starts the **Release** workflow (`.github/workflows/release.yml`). Nothing else is needed:
+
+1. **verify** fails the run unless the tag matches `package.json`, the tagged commit is on `main`, and
+   `CHANGELOG.md` has a section for the version.
+2. **ci** runs the whole Linux + Windows test matrix, **prebuilds** builds the native addon for
+   linux-x64, linux-arm64 and win32-x64.
+3. **publish** packs the npm tarball with those prebuilds, publishes it to npm with provenance, and
+   creates the GitHub Release. The release notes are the version's section of `CHANGELOG.md`
+   (preview them with `npm run release-notes -- 2.2.0`). Attached: the `.tgz`, one
+   `pingflux-<version>-prebuild-<platform>.tar.gz` per platform, and `SHA256SUMS.txt`.
+
+A tag with a suffix (`v2.2.0-rc.1`) is published to npm under the `next` dist-tag and marked as a
+pre-release on GitHub. Re-running a failed release is safe: versions already on npm are skipped and an
+existing GitHub Release is updated.
+
+One-time setup: add a repository secret `NPM_TOKEN` (Settings > Secrets and variables > Actions), an npm
+token with publish rights for `pingflux`. Without it the npm step is skipped with a warning and only the
+GitHub Release is created. To check that every platform still compiles without releasing, run the
+**Prebuilds** workflow by hand from the Actions tab.
 
 ## Native code layout
 

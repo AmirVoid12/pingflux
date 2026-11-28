@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **Release workflow.** Pushing a `vX.Y.Z` tag now verifies the tag, runs the full CI matrix, builds the prebuilds, publishes to npm with provenance and creates the GitHub Release (notes from this file, tarball, per-platform prebuilds and checksums attached).
+- `npm run release-notes -- <version>` prints a version's changelog section.
+
+### Changed
+- The `Prebuilds` workflow is reusable (`workflow_call`) and no longer starts on tags by itself; it can still be run by hand.
+- `CI` is reusable and acts as the gate of the release workflow.
+
 ## [2.1.0] - 2026-11-28
 
 ### Added
