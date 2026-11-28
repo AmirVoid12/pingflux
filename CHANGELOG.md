@@ -58,7 +58,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Initial releases: HTTP, HTTPS, TCP, UDP, DNS and ICMP probes with an event-driven monitor.
 
-[Unreleased]: https://github.com/AmirVoid12/pingflux/compare/v2.1.1...develop
+[Unreleased]: https://github.com/AmirVoid12/pingflux/compare/v2.1.1...main
 [2.1.1]: https://github.com/AmirVoid12/pingflux/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/AmirVoid12/pingflux/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/AmirVoid12/pingflux/compare/v1.0.3...v2.0.0

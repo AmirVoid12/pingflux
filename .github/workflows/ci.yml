@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, develop, "release/**"]
+    branches: [main, "release/**"]
   pull_request:
-    branches: [main, develop]
+    branches: [main]
   # Called by release.yml as a gate before anything is published.
   workflow_call:
 
