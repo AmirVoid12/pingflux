@@ -1,0 +1,170 @@
+name: Release
+
+# Runs when a version tag is pushed (see CONTRIBUTING.md > Cutting a release):
+#
+#   verify     tag == package.json version, tag commit is on main, CHANGELOG has notes
+#   ci         the full Linux + Windows test matrix as a gate
+#   prebuilds  native addon for linux-x64, linux-arm64, win32-x64
+#   release    pack the npm tarball with the prebuilds, publish to npm (provenance),
+#              create the GitHub Release with notes taken from CHANGELOG.md
+#
+# Needs the repository secret NPM_TOKEN (an npm "automation" or granular token with
+# publish rights). Without it the npm step is skipped and only the GitHub Release is made.
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: verify tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check tag, version, branch and changelog
+        id: meta
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+
+          if [ "$VERSION" != "$PKG_VERSION" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match package.json version $PKG_VERSION"
+            exit 1
+          fi
+
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main. Releases are only tagged on main."
+            exit 1
+          fi
+
+          node scripts/release-notes.js "$VERSION" > /dev/null
+
+          case "$VERSION" in
+            *-*) PRERELEASE=true ;;
+            *)   PRERELEASE=false ;;
+          esac
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+
+  ci:
+    name: CI
+    needs: verify
+    uses: ./.github/workflows/ci.yml
+
+  prebuilds:
+    name: prebuilds
+    needs: verify
+    uses: ./.github/workflows/prebuilds.yml
+
+  release:
+    name: publish
+    runs-on: ubuntu-latest
+    needs: [verify, ci, prebuilds]
+    permissions:
+      contents: write   # create the GitHub Release
+      id-token: write   # npm provenance
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - name: Install
+        run: npm install --include=dev
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: prebuilds
+          path: prebuilds
+
+      - name: Build and pack
+        run: |
+          npm run build
+          TARBALL="$(npm pack --silent | tail -n 1)"
+          echo "TARBALL=$TARBALL" >> "$GITHUB_ENV"
+
+      - name: Check the tarball contains a prebuild for every platform
+        run: |
+          tar -tzf "$TARBALL" > contents.txt
+          for p in linux-x64 linux-arm64 win32-x64; do
+            if ! grep -Eq "^package/prebuilds/$p/.*\.node$" contents.txt; then
+              echo "::error::$TARBALL has no prebuild for $p"
+              exit 1
+            fi
+          done
+          grep -q "^package/dist/index.js$" contents.txt
+          echo "tarball ok: $(wc -l < contents.txt) files"
+
+      - name: Collect release assets
+        run: |
+          node scripts/release-notes.js "$VERSION" > RELEASE_NOTES.md
+          mkdir -p assets
+          cp "$TARBALL" assets/
+          for dir in prebuilds/*/; do
+            name="$(basename "$dir")"
+            tar -czf "assets/pingflux-$VERSION-prebuild-$name.tar.gz" -C prebuilds "$name"
+          done
+          (cd assets && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::warning::NPM_TOKEN is not set, skipping npm publish"
+            exit 0
+          fi
+          if npm view "pingflux@$VERSION" version > /dev/null 2>&1; then
+            echo "pingflux@$VERSION is already on npm, skipping"
+            exit 0
+          fi
+          DIST_TAG=latest
+          if [ "$PRERELEASE" = "true" ]; then DIST_TAG=next; fi
+          npm publish "$TARBALL" --provenance --access public --tag "$DIST_TAG"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          FLAGS=""
+          if [ "$PRERELEASE" = "true" ]; then FLAGS="--prerelease"; fi
+
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "$TAG" --title "pingflux $TAG" --notes-file RELEASE_NOTES.md $FLAGS
+            gh release upload "$TAG" assets/* --clobber
+          else
+            gh release create "$TAG" assets/* \
+              --verify-tag \
+              --title "pingflux $TAG" \
+              --notes-file RELEASE_NOTES.md \
+              $FLAGS
+          fi
+
+          {
+            echo "### pingflux $TAG"
+            echo "Release: $(gh release view "$TAG" --json url --jq .url)"
+          } >> "$GITHUB_STEP_SUMMARY"
