@@ -9,6 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **Release workflow.** Pushing a `vX.Y.Z` tag now verifies the tag, runs the full CI matrix, builds the prebuilds, publishes to npm with provenance and creates the GitHub Release (notes from this file, tarball, per-platform prebuilds and checksums attached).
 - `npm run release-notes -- <version>` prints a version's changelog section.
 
+### Fixed
+- Installing on Node 18 and 20 failed when the addon had to be compiled: `node-gyp@13` was a runtime dependency and it requires Node 22.22 or newer. `node-gyp` is no longer a dependency; the `install` script uses the `node-gyp` that npm ships with the running Node, which is always compatible with it.
+
 ### Changed
 - The `Prebuilds` workflow is reusable (`workflow_call`) and no longer starts on tags by itself; it can still be run by hand.
 - `CI` is reusable and acts as the gate of the release workflow.
