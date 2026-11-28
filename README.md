@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/npm/v/pingflux?style=flat-square" />
   <img src="https://img.shields.io/badge/runtime-Node.js-339933?style=flat-square" />
   <img src="https://img.shields.io/badge/language-TypeScript-3178c6?style=flat-square" />
-  <img src="https://img.shields.io/badge/platform-Linux-fcc624?style=flat-square" />
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-fcc624?style=flat-square" />
 </p>
 
 <p align="center">
@@ -29,7 +29,7 @@
 
 six protocols supported out of the box: `http`, `https`, `tcp`, `udp`, `dns`, and `ping` (ICMP, powered by a native C addon). each probe returns latency, status, and an optional error message. slow responses get their own event so you can distinguish degraded service from total failure.
 
-> **platform support:** pingflux currently installs on **Linux only** (x64 and arm64). windows and macOS are planned. see the [roadmap](https://github.com/AmirVoid12/pingflux/wiki/Roadmap).
+> **platform support:** pingflux runs on **Linux** (x64, arm64) and **Windows** (x64; arm64 builds from source). macOS is planned. see the [roadmap](https://github.com/AmirVoid12/pingflux/wiki/Roadmap).
 
 ---
 
@@ -39,9 +39,14 @@ six protocols supported out of the box: `http`, `https`, `tcp`, `udp`, `dns`, an
 npm install pingflux
 ```
 
-requires Node.js 16 or newer. the package ships a small native addon for ICMP: a prebuilt binary is used when one matches your system, otherwise it is compiled during install (needs `gcc`, `make` and `python3`).
+requires Node.js 16 or newer. the package ships a small native addon for ICMP: a prebuilt binary is used when one matches your system, otherwise it is compiled during install:
 
-on Windows and macOS, npm refuses the install with `EBADPLATFORM`.
+| platform | build requirements |
+|---|---|
+| Linux | `gcc`, `make`, `python3` |
+| Windows | Visual Studio Build Tools ("Desktop development with C++") and `python3` |
+
+on macOS, npm refuses the install with `EBADPLATFORM`.
 
 ---
 
@@ -59,6 +64,7 @@ pf.watch({ protocol: "ping", url: "1.1.1.1" });
 pf.on("up", (e) => console.log(`up ${e.target} — ${e.latency}ms`));
 pf.on("down", (e) => console.log(`down ${e.target}`));
 pf.on("slow", (e) => console.log(`slow ${e.target} — ${e.latency}ms`));
+pf.on("change", (e) => console.log(`${e.target}: ${e.previous} -> ${e.status}`));
 pf.on("probe_error", (e) => console.error(`err ${e.target}: ${e.error}`));
 ```
 
@@ -90,6 +96,7 @@ creates a new instance. options are applied globally to all targets unless overr
 |---|---|---|---|
 | `threshold` | `number` | `1000` | latency in ms above which a `slow` event fires |
 | `retry` | `number` | `1` | retries on failure before emitting `down` or `probe_error` |
+| `retryDelay` | `number` | `500` | ms to wait between retries |
 
 ---
 
@@ -114,6 +121,7 @@ pf.watch({
 | `interval` | `number` | `5000` | ms between probes |
 | `threshold` | `number` | global | overrides the global threshold for this target |
 | `retry` | `number` | global | overrides the global retry count for this target |
+| `retryDelay` | `number` | global | overrides the global retry delay for this target |
 
 returns `true` if monitoring started, `false` if already watching.
 
@@ -148,15 +156,39 @@ pf.stop("tcp", "amirvoid12.ir:443");
 
 ---
 
+stopping is immediate: a probe that is still in flight is discarded, so no event is emitted after `stop()` returns.
+
+---
+
 ### `.stopAll()`
 
 stops all active monitors and clears all internal state.
 
 ---
 
+### `.list()`
+
+returns a copy of every target that is currently watched.
+
+```typescript
+pf.list(); // [{ protocol: "https", url: "amirvoid12.ir", interval: 5000 }]
+```
+
+---
+
+### `.status(protocol, url)`
+
+returns the last known status of a watched target — `"up"`, `"down"`, `"slow"` or `"probe_error"` — or `null` if the target is not watched or its first probe has not finished yet.
+
+```typescript
+pf.status("https", "amirvoid12.ir"); // "up"
+```
+
+---
+
 ## events
 
-four event types are emitted:
+five event types are emitted:
 
 | event | when |
 |---|---|
@@ -164,6 +196,9 @@ four event types are emitted:
 | `down` | target is unreachable, no specific error |
 | `slow` | target responded but latency exceeded the threshold |
 | `probe_error` | probe failed with a specific error message |
+| `change` | the status differs from the previous probe of the same target (e.g. `up` → `down`). fires in addition to the status event, never on the first probe |
+
+`up`, `down`, `slow` and `probe_error` fire on **every** probe. subscribe to `change` if you only care about transitions, e.g. to send an alert once when a service goes down and once when it recovers.
 
 every callback receives a `PingfluxEvent` object:
 
@@ -173,6 +208,8 @@ interface PingfluxEvent {
   protocol: Protocol;
   latency: number | null;  // null on failure
   error?: string;          // present on probe_error only
+  status: ProbeStatus;     // "up" | "down" | "slow" | "probe_error"
+  previous?: ProbeStatus;  // present on change only: the status before this probe
   timestamp: number;       // unix ms
 }
 ```
@@ -235,16 +272,20 @@ pf.watch({ protocol: "dns", url: "google.com" });
 
 sends an ICMP echo request and waits for a matching reply. this is done by a native C addon (N-API) running on the libuv threadpool, so the event loop is never blocked.
 
-⚠️ **linux only for now.** on other systems the probe returns an error.
+| platform | implementation | privileges |
+|---|---|---|
+| Linux | unprivileged `SOCK_DGRAM` ICMP socket, falls back to `SOCK_RAW` | none in most cases, see below |
+| Windows | `IcmpSendEcho` / `Icmp6SendEcho2` (iphlpapi) | none, no Administrator rights needed |
 
-⚠️ **url must be a plain IP address** (IPv4 or IPv6). hostname resolution is not performed — resolve the hostname before passing it in.
+`url` can be an IPv4/IPv6 address or a hostname. hostnames are resolved with the OS resolver before each probe (`/etc/hosts` is honoured). if a name has both A and AAAA records, IPv4 is used. the reported latency is the ICMP round trip only, it does not include the DNS lookup.
 
 ```typescript
 pf.watch({ protocol: "ping", url: "1.1.1.1" });
+pf.watch({ protocol: "ping", url: "example.com" });
 pf.watch({ protocol: "ping", url: "2606:4700:4700::1111", interval: 3000 });
 ```
 
-**permissions.** in most cases it works as a normal user. the addon first tries an unprivileged `SOCK_DGRAM` ICMP socket, and falls back to `SOCK_RAW` (root or `CAP_NET_RAW`) only if that is refused. if you get a permission error, pick one:
+**permissions (Linux).** in most cases it works as a normal user. the addon first tries an unprivileged `SOCK_DGRAM` ICMP socket, and falls back to `SOCK_RAW` (root or `CAP_NET_RAW`) only if that is refused. if you get a permission error, pick one:
 
 ```bash
 # allow unprivileged ping for all groups
@@ -270,7 +311,7 @@ details, error messages and native result fields: [ICMP Ping wiki page](https://
 | `tcp` | `host:port` | `amirvoid12.ir:443` |
 | `udp` | `host:port` | `1.2.3.4:9000` |
 | `dns` | hostname (port suffix ignored) | `google.com` |
-| `ping` | plain IPv4 or IPv6 address | `1.1.1.1` |
+| `ping` | IPv4, IPv6 or hostname (port suffix ignored) | `1.1.1.1`, `example.com` |
 
 ---
 
@@ -309,7 +350,7 @@ if a probe takes longer than the interval, the next scheduled run is skipped. th
 
 - **TypeScript** — fully typed, interfaces exported
 - **Node.js built-ins** — `net`, `dgram`, `dns`, `http`, `https`
-- **native C addon (N-API)** — ICMP echo over `SOCK_DGRAM` / `SOCK_RAW`, IPv4 and IPv6
+- **native C addon (N-API)** — ICMP echo, IPv4 and IPv6: `SOCK_DGRAM` / `SOCK_RAW` on Linux, `IcmpSendEcho` / `Icmp6SendEcho2` on Windows
 - `process.hrtime.bigint()` for sub-millisecond latency measurement
 
 ---
