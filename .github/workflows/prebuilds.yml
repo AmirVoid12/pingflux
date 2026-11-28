@@ -31,16 +31,18 @@ jobs:
         with:
           node-version: 22
 
-      # windows-latest ships Visual Studio 2026 (v18), which the node-gyp bundled with npm (v11)
-      # does not recognise. Use a current node-gyp there (needs Node >= 22.22, hence Node 22 above).
-      - name: Use a current node-gyp (Windows)
-        if: runner.os == 'Windows'
+      # windows-latest ships Visual Studio 2026 (v18), which the node-gyp bundled with npm (v11) does
+      # not recognise. A node-gyp in node_modules/.bin wins over npm's own, so install a current one
+      # there on Windows (it needs Node >= 22.22, hence Node 22 above); prebuildify then uses it.
+      - name: Install
         shell: bash
         run: |
-          npm install --prefix "$RUNNER_TEMP/node-gyp" node-gyp@latest
-          echo "npm_config_node_gyp=$RUNNER_TEMP/node-gyp/node_modules/node-gyp/bin/node-gyp.js" >> "$GITHUB_ENV"
-
-      - run: npm install --include=dev
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            npm install --include=dev --ignore-scripts
+            npm install --no-save --ignore-scripts node-gyp@latest
+          else
+            npm install --include=dev
+          fi
 
       - run: npm run prebuilds
 

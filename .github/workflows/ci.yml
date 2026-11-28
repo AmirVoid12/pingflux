@@ -40,23 +40,25 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
 
-      # windows-latest ships Visual Studio 2026 (v18). The node-gyp bundled with npm (v11) does not
-      # recognise it ("unknown version undefined"), a current node-gyp does. npm runs whichever
-      # script `npm_config_node_gyp` points at.
-      - name: Use a current node-gyp (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          npm install --prefix "$RUNNER_TEMP/node-gyp" node-gyp@latest
-          echo "npm_config_node_gyp=$RUNNER_TEMP/node-gyp/node_modules/node-gyp/bin/node-gyp.js" >> "$GITHUB_ENV"
-
       # devDependencies are needed for the TypeScript build; `install` also compiles the native addon.
       - name: Install (builds the native addon)
         id: install
         shell: bash
         run: |
           set -o pipefail
-          npm install --include=dev 2>&1 | tee install.log
+          {
+            if [ "$RUNNER_OS" = "Windows" ]; then
+              # windows-latest ships Visual Studio 2026 (v18), which the node-gyp bundled with npm
+              # (v11) does not recognise ("unknown version undefined"). A node-gyp in node_modules/.bin
+              # is found before npm's own, so install a current one there (it needs Node >= 22.22)
+              # and run the addon build with it.
+              npm install --include=dev --ignore-scripts
+              npm install --no-save --ignore-scripts node-gyp@latest
+              npm run install
+            else
+              npm install --include=dev
+            fi
+          } 2>&1 | tee install.log
 
       # The compiler / node-gyp error is buried in the job log; repeat its tail as an annotation
       # so it shows on the run summary page.
