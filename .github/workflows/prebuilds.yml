@@ -8,6 +8,9 @@ name: Prebuilds
 # when no prebuild matches).
 
 on:
+  # Release branches are built too, so a broken prebuild is found before the tag is created.
+  push:
+    branches: ["release/**"]
   workflow_call:
   workflow_dispatch:
 
