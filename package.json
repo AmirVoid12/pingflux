@@ -37,7 +37,8 @@
   },
   "homepage": "https://github.com/AmirVoid12/pingflux#readme",
   "os": [
-    "linux"
+    "linux",
+    "win32"
   ],
   "cpu": [
     "x64",
