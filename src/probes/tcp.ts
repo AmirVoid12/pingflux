@@ -1,4 +1,4 @@
-﻿import * as net from "net";
+import * as net from "net";
 import { ProbeResult } from "../interfaces";
 import { startTimer } from "../utils/timer";
 

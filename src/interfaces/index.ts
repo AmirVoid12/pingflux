@@ -1,11 +1,11 @@
-﻿/**
+/**
  * Supported probe protocols.
  *
  * - `http` / `https` — HTTP GET request; resolves ok if status < 400
  * - `tcp` — TCP socket connect; resolves ok on successful connection
  * - `udp` — UDP packet send/receive; resolves ok if a response is received
  * - `dns` — DNS A/AAAA record lookup; resolves ok if at least one record found
- * - `ping` — Raw ICMP echo request; requires root or CAP_NET_RAW on Linux
+ * - `ping` — ICMP echo request via a native addon (Linux and Windows)
  */
 export type Protocol = "http" | "https" | "tcp" | "udp" | "dns" | "ping";
 
@@ -44,7 +44,7 @@ export interface ProbeResult {
  * { protocol: "tcp", url: "example.com:443" }
  *
  * @example
- * // ICMP ping — requires root or CAP_NET_RAW, url must be a plain IP address
+ * // ICMP ping — IP address or hostname (resolved before probing)
  * { protocol: "ping", url: "1.1.1.1" }
  */
 export interface Target {
@@ -52,7 +52,7 @@ export interface Target {
    * For `http`/`https`: hostname or full URL (e.g. `"example.com"` or `"example.com/health"`).
    * For `tcp`/`udp`: `"host:port"` format (e.g. `"example.com:443"`).
    * For `dns`: hostname to resolve (e.g. `"example.com"`).
-   * For `ping`: plain IP address only — hostname resolution is not supported (e.g. `"1.1.1.1"`).
+   * For `ping`: IP address (e.g. `"1.1.1.1"`). Hostnames are resolved via DNS first.
    */
   url: string;
   protocol: Protocol;
