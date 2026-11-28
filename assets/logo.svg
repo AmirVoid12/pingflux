@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="pf-title">
+  <title id="pf-title">pingflux</title>
+  <defs>
+    <linearGradient id="pf-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0A1A24"/>
+      <stop offset="1" stop-color="#0E3541"/>
+    </linearGradient>
+    <linearGradient id="pf-fx" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7CF5E4"/>
+      <stop offset="0.55" stop-color="#2DD4BF"/>
+      <stop offset="1" stop-color="#06B6D4"/>
+    </linearGradient>
+    <radialGradient id="pf-glow" cx="0.5" cy="0.42" r="0.6">
+      <stop offset="0" stop-color="#2DD4BF" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#2DD4BF" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="pf-blur" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="8"/>
+    </filter>
+  </defs>
+
+  <rect width="256" height="256" rx="58" fill="url(#pf-bg)"/>
+  <rect width="256" height="256" rx="58" fill="url(#pf-glow)"/>
+  <rect x="1.5" y="1.5" width="253" height="253" rx="56.5" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="3"/>
+
+  <g transform="translate(-14 -4)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- the P: a stem and a bowl drawn as one rounded stroke, with a soft glow underneath -->
+    <path d="M102 192V72H138a44 44 0 0 1 0 88H102" stroke="#2DD4BF" stroke-opacity="0.5" stroke-width="34" filter="url(#pf-blur)"/>
+    <path d="M102 192V72H138a44 44 0 0 1 0 88H102" stroke="url(#pf-fx)" stroke-width="34"/>
+
+    <!-- the ping: a source dot inside the bowl and two ripples travelling outwards -->
+    <circle cx="142" cy="116" r="9" fill="url(#pf-fx)" stroke="none"/>
+    <path d="M200.2 67.1A76 76 0 0 1 200.2 164.9" stroke="url(#pf-fx)" stroke-opacity="0.65" stroke-width="8"/>
+    <path d="M215.5 54.3A96 96 0 0 1 215.5 177.7" stroke="url(#pf-fx)" stroke-opacity="0.32" stroke-width="8"/>
+  </g>
+</svg>

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/AmirVoid12/pingflux/main/assets/logo.svg" width="72" height="72" alt="pingflux logo" />
+</p>
+
 # Contributing to pingflux
 
 ## Setup
