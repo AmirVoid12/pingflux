@@ -8,8 +8,9 @@ name: Release
 #   release    pack the npm tarball with the prebuilds, publish to npm (provenance),
 #              create the GitHub Release with notes taken from CHANGELOG.md
 #
-# Needs the repository secret NPM_TOKEN (an npm "automation" or granular token with
-# publish rights). Without it the npm step is skipped and only the GitHub Release is made.
+# npm publishing uses npm Trusted Publishing (OIDC): there is no NPM_TOKEN secret. It needs a
+# Trusted Publisher entry on npmjs.com (package pingflux > Settings) for this repository and the
+# workflow file name `release.yml`; see CONTRIBUTING.md.
 
 on:
   push:
@@ -88,10 +89,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Trusted Publishing needs npm >= 11.5.1 and Node >= 22.14.
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           registry-url: https://registry.npmjs.org
+
+      - name: Use npm 11
+        run: |
+          npm install -g npm@11
+          npm --version
 
       - name: Install
         run: npm install --include=dev
@@ -131,20 +138,16 @@ jobs:
           (cd assets && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
       - name: Publish to npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::warning::NPM_TOKEN is not set, skipping npm publish"
-            exit 0
-          fi
           if npm view "pingflux@$VERSION" version > /dev/null 2>&1; then
             echo "pingflux@$VERSION is already on npm, skipping"
             exit 0
           fi
           DIST_TAG=latest
           if [ "$PRERELEASE" = "true" ]; then DIST_TAG=next; fi
-          npm publish "$TARBALL" --provenance --access public --tag "$DIST_TAG"
+          # No token: npm exchanges this job's OIDC identity for a short-lived publish credential,
+          # and attaches provenance automatically.
+          npm publish "$TARBALL" --access public --tag "$DIST_TAG"
 
       - name: Create GitHub Release
         env:
