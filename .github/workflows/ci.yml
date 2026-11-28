@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop, "release/**"]
+  pull_request:
+    branches: [main, develop]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [18, 20, 22]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      # Lets the unprivileged SOCK_DGRAM ICMP socket work, so the ping tests run instead of skipping.
+      # (Windows needs nothing: IcmpSendEcho works for normal users.)
+      - name: Allow unprivileged ICMP (Linux)
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+
+      # devDependencies are needed for the TypeScript build; `install` also compiles the native addon.
+      - name: Install (builds the native addon)
+        run: npm install --include=dev
+
+      - name: Build and test
+        run: npm test
+
+  package:
+    name: npm pack contents
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --include=dev
+      - run: npm run build
+      - name: Check the tarball ships what it should
+        run: |
+          npm pack --dry-run --json > pack.json
+          node -e '
+            const files = JSON.parse(require("fs").readFileSync("pack.json", "utf8"))[0].files.map((f) => f.path);
+            const need = ["dist/index.js", "dist/index.d.ts", "binding.gyp", "native/src/addon.c", "native/src/ping_posix.c", "native/src/ping_win.c", "native/src/platform.h"];
+            const missing = need.filter((f) => !files.includes(f));
+            if (missing.length) { console.error("missing from package:", missing); process.exit(1); }
+            console.log("package ok,", files.length, "files");
+          '
