@@ -1,4 +1,4 @@
-const addon = require('./build/Release/pingflux_icmp.node');
+const addon = require('../build/Release/pingflux_icmp.node');
 
 async function main() {
   console.log('--- IPv4: 1.1.1.1 (single packet) ---');
