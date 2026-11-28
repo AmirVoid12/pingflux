@@ -14,6 +14,17 @@
           ],
           "cflags": ["-Wall", "-Wextra", "-O2"],
           "libraries": ["-lm"]
+        }],
+        ["OS=='win'", {
+          "sources": [
+            "native/src/ping_win.c"
+          ],
+          "defines": [
+            "WIN32_LEAN_AND_MEAN",
+            "_WINSOCK_DEPRECATED_NO_WARNINGS",
+            "_CRT_SECURE_NO_WARNINGS"
+          ],
+          "libraries": ["iphlpapi.lib", "ws2_32.lib"]
         }]
       ]
     }
