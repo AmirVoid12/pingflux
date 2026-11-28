@@ -1,0 +1,49 @@
+# Changelog
+
+All notable changes to this project are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [2.1.0] - 2026-11-28
+
+### Added
+- **Windows support.** New native backend built on `IcmpSendEcho` / `Icmp6SendEcho2` (iphlpapi). No Administrator rights needed, sub-millisecond latency, IPv4 TTL from the reply, and the same `ERR_*` / `ERR6_*` error strings as Linux.
+- `change` event, fired when a target's status differs from its previous probe (`previous` and `status` on the payload). Never fires on the first probe.
+- `status` field on every event payload.
+- `retryDelay` option (global and per target, default `500`).
+- `Pingflux#list()` and `Pingflux#status(protocol, url)`.
+- The `ping` protocol accepts hostnames. They are resolved with `dns.lookup` (IPv4 preferred); latency excludes the lookup.
+- Public types (`Target`, `PingfluxEvent`, `EventType`, `PingfluxOptions`, `Protocol`, `ProbeStatus`) are exported from the package entry point.
+- Test suite (`node:test`) covering the monitor, the ping probe and helpers.
+- CI on Linux and Windows (Node 18/20/22) and a prebuilds workflow for linux-x64, linux-arm64 and win32-x64.
+- `CONTRIBUTING.md` documenting the branching model and release process.
+
+### Changed
+- `package.json` `os` now allows `win32` in addition to `linux`.
+- Native code is split behind a `platform_ping()` interface (`native/src/platform.h`). Linux logic moved from `addon.c` to `ping_posix.c`; behaviour is unchanged.
+- `test-icmp.js` moved to `scripts/icmp-smoke.js` (`npm run smoke`).
+
+### Fixed
+- `stop()` / `stopAll()` now discard a probe that is still in flight. Previously one more event could be emitted after stopping.
+- Malformed bracketed IPv6 input (`"[::1"`) no longer throws in the ping probe.
+- Outdated documentation claiming ICMP always needs root or `CAP_NET_RAW`.
+
+### Internal
+- Removed UTF-8 BOMs and CRLF line endings; added `.gitattributes` and `.editorconfig`.
+
+## [2.0.0]
+
+### Changed
+- ICMP ping is implemented by a native N-API addon instead of `koffi` and a worker thread.
+- Do not match the ICMP echo id in `SOCK_DGRAM` mode (the kernel rewrites it).
+- Prebuilt binaries are used when available, otherwise the addon is compiled during install.
+- Package restricted to Linux (x64, arm64).
+
+## [1.0.2] - [1.1.0]
+
+Initial releases: HTTP, HTTPS, TCP, UDP, DNS and ICMP probes with an event-driven monitor.
+
+[Unreleased]: https://github.com/AmirVoid12/pingflux/compare/v2.1.0...develop
+[2.1.0]: https://github.com/AmirVoid12/pingflux/compare/v2.0.0...v2.1.0
+[2.0.0]: https://github.com/AmirVoid12/pingflux/compare/v1.0.3...v2.0.0
