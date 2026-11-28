@@ -20,7 +20,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        node: [18, 20, 22]
+        node: [18, 20, 22, 24]
+        exclude:
+          # Compiling on windows-latest needs node-gyp 13 (see the step below), which needs Node >= 22.22.
+          # The addon uses N-API, so a build made with Node 22+ also loads on older Node.
+          - { os: windows-latest, node: 18 }
+          - { os: windows-latest, node: 20 }
 
     steps:
       - uses: actions/checkout@v4
@@ -34,6 +39,16 @@ jobs:
       - name: Allow unprivileged ICMP (Linux)
         if: runner.os == 'Linux'
         run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+
+      # windows-latest ships Visual Studio 2026 (v18). The node-gyp bundled with npm (v11) does not
+      # recognise it ("unknown version undefined"), a current node-gyp does. npm runs whichever
+      # script `npm_config_node_gyp` points at.
+      - name: Use a current node-gyp (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/node-gyp" node-gyp@latest
+          echo "npm_config_node_gyp=$RUNNER_TEMP/node-gyp/node_modules/node-gyp/bin/node-gyp.js" >> "$GITHUB_ENV"
 
       # devDependencies are needed for the TypeScript build; `install` also compiles the native addon.
       - name: Install (builds the native addon)

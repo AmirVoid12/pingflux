@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Installing on Node 18 and 20 failed when the addon had to be compiled: `node-gyp@13` was a runtime dependency and it requires Node 22.22 or newer. `node-gyp` is no longer a dependency; the `install` script uses the `node-gyp` that npm ships with the running Node, which is always compatible with it.
 
 ### Changed
+- CI and the Windows prebuild use a current `node-gyp` on `windows-latest`: its Visual Studio 2026 is not recognised by the `node-gyp` bundled with npm. Windows CI therefore runs Node 22 and 24; Linux runs Node 18, 20, 22 and 24. The addon uses N-API, so a build made with Node 22+ loads on older Node too.
 - The `Prebuilds` workflow is reusable (`workflow_call`) and no longer starts on tags by itself; it can still be run by hand.
 - `CI` is reusable and acts as the gate of the release workflow.
 
