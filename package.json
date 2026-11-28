@@ -10,6 +10,7 @@
     "pretest": "npm run build",
     "test": "node --test",
     "smoke": "node scripts/icmp-smoke.js",
+    "release-notes": "node scripts/release-notes.js",
     "prebuilds": "prebuildify --napi --strip",
     "prepublishOnly": "npm run build"
   },
