@@ -1,13 +1,14 @@
 name: Prebuilds
 
-# Builds the native ICMP addon for every supported OS/arch when a version tag is pushed.
-# The combined `prebuilds` artifact is what gets published inside the npm package, so
-# users on these platforms never need a compiler (`node-gyp-build` falls back to
-# compiling only when no prebuild matches).
+# Builds the native ICMP addon for every supported OS/arch. release.yml calls this on a
+# version tag; it can also be started by hand (Actions > Prebuilds > Run workflow) to
+# check that every platform still compiles.
+# The combined `prebuilds` artifact is what ships inside the npm package, so users on
+# these platforms never need a compiler (`node-gyp-build` falls back to compiling only
+# when no prebuild matches).
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_call:
   workflow_dispatch:
 
 jobs:
