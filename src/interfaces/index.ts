@@ -16,8 +16,15 @@ export type Protocol = "http" | "https" | "tcp" | "udp" | "dns" | "ping";
  * - `down` — target is unreachable with no specific error
  * - `slow` — target is reachable but latency exceeds threshold
  * - `probe_error` — probe failed with a specific error message
+ * - `change` — the status differs from the previous probe of the same target
+ *   (e.g. `up` → `down`). Fires in addition to the status event, never on the first probe.
  */
-export type EventType = "up" | "down" | "slow" | "probe_error";
+export type EventType = "up" | "down" | "slow" | "probe_error" | "change";
+
+/**
+ * Outcome of a single probe cycle. Every status except `change` is also an event name.
+ */
+export type ProbeStatus = "up" | "down" | "slow" | "probe_error";
 
 /**
  * Internal result returned by each probe function.
@@ -62,6 +69,8 @@ export interface Target {
   threshold?: number;
   /** Number of retries on failure before emitting a `down` or `probe_error` event. Default: `1` */
   retry?: number;
+  /** Wait in milliseconds between retries. Default: global `retryDelay`, else `500` */
+  retryDelay?: number;
 }
 
 /**
@@ -78,6 +87,10 @@ export interface PingfluxEvent {
   latency: number | null;
   /** Present only on `probe_error` events. */
   error?: string;
+  /** Outcome of this probe. Matches the event name except on `change` events. */
+  status: ProbeStatus;
+  /** Present only on `change` events: the status of the probe before this one. */
+  previous?: ProbeStatus;
   timestamp: number;
 }
 
@@ -93,4 +106,6 @@ export interface PingfluxOptions {
   threshold?: number;
   /** Default retry count on failure. Default: `1` */
   retry?: number;
+  /** Default wait between retries in ms. Default: `500` */
+  retryDelay?: number;
 }
