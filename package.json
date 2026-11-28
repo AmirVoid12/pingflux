@@ -7,6 +7,9 @@
   "scripts": {
     "install": "node-gyp-build || node-gyp rebuild",
     "build": "tsc",
+    "pretest": "npm run build",
+    "test": "node --test",
+    "smoke": "node scripts/icmp-smoke.js",
     "prebuilds": "prebuildify --napi --strip",
     "prepublishOnly": "npm run build"
   },
@@ -55,8 +58,5 @@
   "dependencies": {
     "node-gyp": "^13.0.2",
     "node-gyp-build": "^4.8.4"
-  },
-  "directories": {
-    "test": "test"
   }
 }
