@@ -57,7 +57,6 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
-    "node-gyp": "^13.0.2",
     "node-gyp-build": "^4.8.4"
   }
 }
