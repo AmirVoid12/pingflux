@@ -1,34 +1,17 @@
-#define _POSIX_C_SOURCE 199309L
 #include <node_api.h>
 #include <stdlib.h>
 #include <stdio.h>
-#include <time.h>
 #include <string.h>
-#include <errno.h>
 #include <math.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
-#include "socket.h"
-#include "icmp.h"
+#include "platform.h"
 
-#define RECV_BUF_SIZE 512
 #define DEFAULT_TIMEOUT_MS 2000
 #define DEFAULT_COUNT 1
-#define MAX_COUNT 64
+#define MAX_COUNT PING_MAX_COUNT
 
 #define ASSUMED_TTL_64  64
 #define ASSUMED_TTL_128 128
 #define ASSUMED_TTL_255 255
-
-typedef struct {
-    int ok;
-    double latency_ms;
-    int ttl;
-    int icmp_type;
-    int icmp_code;
-    char error_reason[96];
-} probe_result_t;
 
 typedef struct {
     napi_async_work work;
@@ -48,110 +31,38 @@ typedef struct {
     char fatal_error[128];
 } ping_task_t;
 
-static double now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
-}
-
 static int estimate_initial_ttl(int received_ttl) {
     if (received_ttl <= ASSUMED_TTL_64) return ASSUMED_TTL_64;
     if (received_ttl <= ASSUMED_TTL_128) return ASSUMED_TTL_128;
     return ASSUMED_TTL_255;
 }
 
-static int expected_echo_reply_type(int ip_version) {
-    return (ip_version == IP_VERSION_6) ? ICMPV6_ECHO_REPLY : ICMPV4_ECHO_REPLY;
-}
-
-static void send_and_wait_one(int sock, int mode, int match_id, ping_task_t *task, int seq, probe_result_t *out) {
-    memset(out, 0, sizeof(*out));
-    out->ttl = -1;
-    out->icmp_type = -1;
-    out->icmp_code = -1;
-
-    unsigned char packet[ICMP_PACKET_SIZE];
-    icmp_build_packet(packet, task->ip_version, task->id, seq);
-
-    double start = now_ms();
-
-    if (icmp_socket_send(sock, task->ip_version, task->host, packet, ICMP_PACKET_SIZE) < 0) {
-        snprintf(out->error_reason, sizeof(out->error_reason), "ERR_SEND_FAILED:%d", errno);
-        return;
-    }
-
-    unsigned char recv_buf[RECV_BUF_SIZE];
-    double deadline = start + (double)task->timeout_ms;
-    int expected_type = expected_echo_reply_type(task->ip_version);
-
-    while (1) {
-        double remaining = deadline - now_ms();
-        if (remaining <= 0) {
-            break;
-        }
-
-        icmp_socket_set_timeout(sock, (int)remaining);
-
-        int out_ttl = -1;
-        int received = icmp_socket_recv(sock, recv_buf, RECV_BUF_SIZE, &out_ttl, task->ip_version, mode);
-        if (received < 0) {
-            break;
-        }
-
-        icmp_reply_t reply;
-        if (icmp_parse_reply(recv_buf, received, task->ip_version, mode, &reply) != 0) {
-            continue;
-        }
-
-        int id_ok = (mode == ICMP_SOCKET_MODE_DGRAM) || (reply.id == match_id);
-        if (reply.type == expected_type && id_ok && reply.seq == seq) {
-            out->ok = 1;
-            out->latency_ms = now_ms() - start;
-            out->ttl = out_ttl;
-            out->icmp_type = reply.type;
-            out->icmp_code = reply.code;
-            return;
-        }
-
-        const char *reason = icmp_error_reason(task->ip_version, reply.type, reply.code);
-        if (reason != NULL) {
-            out->ok = 0;
-            out->ttl = out_ttl;
-            out->icmp_type = reply.type;
-            out->icmp_code = reply.code;
-            snprintf(out->error_reason, sizeof(out->error_reason), "%s", reason);
-            return;
-        }
-    }
-
-    if (out->error_reason[0] == '\0') {
-        snprintf(out->error_reason, sizeof(out->error_reason), "ERR_TIMEOUT");
-    }
-}
-
 static void execute_ping(napi_env env, void *data) {
+    (void)env;
     ping_task_t *task = (ping_task_t *)data;
 
-    int mode = ICMP_SOCKET_MODE_RAW;
-    int sock = icmp_socket_open(task->ip_version, &mode);
-    if (sock < 0) {
-        snprintf(task->fatal_error, sizeof(task->fatal_error), "ERR_SOCKET_OPEN_FAILED:%d", errno);
+    ping_params_t params;
+    memset(&params, 0, sizeof(params));
+    snprintf(params.host, sizeof(params.host), "%s", task->host);
+    params.ip_version = task->ip_version;
+    params.id = task->id;
+    params.seq_start = task->seq_start;
+    params.timeout_ms = task->timeout_ms;
+    params.count = task->count;
+    params.ttl = task->ttl;
+
+    int n = platform_ping(&params, task->results, task->fatal_error, sizeof(task->fatal_error));
+    if (n < 0) {
+        if (task->fatal_error[0] == '\0') {
+            snprintf(task->fatal_error, sizeof(task->fatal_error), "ERR_BACKEND_FAILED");
+        }
         return;
     }
-
-    icmp_socket_set_timeout(sock, task->timeout_ms);
-    if (task->ttl > 0) {
-        icmp_socket_set_ttl(sock, task->ip_version, task->ttl);
+    if (n == 0) {
+        snprintf(task->fatal_error, sizeof(task->fatal_error), "ERR_NO_RESULT");
+        return;
     }
-
-    int match_id = task->id;
-
-    for (int i = 0; i < task->count; i++) {
-        send_and_wait_one(sock, mode, match_id, task, task->seq_start + i, &task->results[i]);
-        task->result_count++;
-    }
-
-    icmp_socket_close(sock);
+    task->result_count = n;
 }
 
 static void set_int_or_null(napi_env env, napi_value obj, const char *key, int value, int has_value) {
@@ -165,6 +76,7 @@ static void set_int_or_null(napi_env env, napi_value obj, const char *key, int v
 }
 
 static void complete_ping(napi_env env, napi_status status, void *data) {
+    (void)status;
     ping_task_t *task = (ping_task_t *)data;
     napi_value result;
     napi_create_object(env, &result);

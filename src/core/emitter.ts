@@ -56,4 +56,17 @@ export class PingfluxEmitter extends EventEmitter {
   emitError(data: PingfluxEvent): void {
     this.emit("probe_error", data);
   }
+
+  /**
+   * Emit a "change" event — the target's status differs from its previous probe.
+   * `data.previous` holds the old status, `data.status` the new one.
+   *
+   * @param data - The probe result event payload including `previous`.
+   *
+   * @example
+   * emitter.on("change", (e) => console.log(`${e.target}: ${e.previous} -> ${e.status}`));
+   */
+  emitChange(data: PingfluxEvent): void {
+    this.emit("change", data);
+  }
 }

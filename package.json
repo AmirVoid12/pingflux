@@ -1,12 +1,15 @@
 {
   "name": "pingflux",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "A lightweight, event-driven network diagnostics and observability SDK for Node.js",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
     "install": "node-gyp-build || node-gyp rebuild",
     "build": "tsc",
+    "pretest": "npm run build",
+    "test": "node --test",
+    "smoke": "node scripts/icmp-smoke.js",
     "prebuilds": "prebuildify --napi --strip",
     "prepublishOnly": "npm run build"
   },
@@ -37,7 +40,8 @@
   },
   "homepage": "https://github.com/AmirVoid12/pingflux#readme",
   "os": [
-    "linux"
+    "linux",
+    "win32"
   ],
   "cpu": [
     "x64",
@@ -54,8 +58,5 @@
   "dependencies": {
     "node-gyp": "^13.0.2",
     "node-gyp-build": "^4.8.4"
-  },
-  "directories": {
-    "test": "test"
   }
 }

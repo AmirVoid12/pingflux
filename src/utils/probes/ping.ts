@@ -50,6 +50,9 @@ export interface RawPingOptions {
   ttl?: number;
 }
 
+/** Platforms that ship an ICMP backend (see native/src/ping_posix.c and ping_win.c). */
+const SUPPORTED_PLATFORMS: string[] = ["linux", "win32"];
+
 let addon: NativeAddon | null = null;
 let addonLoadError: string | null = null;
 
@@ -62,8 +65,8 @@ function loadAddon(): NativeAddon {
   if (addon) return addon;
   if (addonLoadError) throw new Error(addonLoadError);
 
-  if (os.platform() !== "linux") {
-    addonLoadError = `ping (ICMP) is currently supported on Linux only (detected: ${os.platform()})`;
+  if (!SUPPORTED_PLATFORMS.includes(os.platform())) {
+    addonLoadError = `ping (ICMP) is supported on Linux and Windows only (detected: ${os.platform()})`;
     throw new Error(addonLoadError);
   }
 
@@ -96,7 +99,16 @@ function humanizeError(code: string | undefined): string | undefined {
   const m = /^ERR_SOCKET_OPEN_FAILED:(\d+)$/.exec(code);
   if (!m) return code;
   const errno = Number(m[1]);
-  // EPERM = 1, EACCES = 13
+
+  if (os.platform() === "win32") {
+    // Win32 error codes (GetLastError). ERROR_ACCESS_DENIED = 5
+    if (errno === 5) {
+      return "Cannot open ICMP handle — access denied. Security software or a group policy may be blocking ICMP access.";
+    }
+    return `Cannot open ICMP handle (Win32 error ${errno})`;
+  }
+
+  // POSIX errno: EPERM = 1, EACCES = 13
   if (errno === 1 || errno === 13) {
     return (
       "Cannot open ICMP socket — permission denied. Run as root, or allow unprivileged ping: " +

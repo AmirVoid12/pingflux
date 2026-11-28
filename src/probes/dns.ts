@@ -1,4 +1,4 @@
-﻿import * as dns from "dns";
+import * as dns from "dns";
 import { ProbeResult } from "../interfaces";
 import { startTimer } from "../utils/timer";
 

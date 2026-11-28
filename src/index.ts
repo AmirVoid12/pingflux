@@ -1,6 +1,8 @@
-﻿import { Monitor } from "./core/monitor";
+import { Monitor } from "./core/monitor";
 import { PingfluxEmitter } from "./core/emitter";
-import { Target, PingfluxEvent, EventType, PingfluxOptions, Protocol } from "./interfaces";
+import { Target, PingfluxEvent, EventType, PingfluxOptions, Protocol, ProbeStatus } from "./interfaces";
+
+export type { Target, PingfluxEvent, EventType, PingfluxOptions, Protocol, ProbeStatus } from "./interfaces";
 
 export class Pingflux {
   private emitter: PingfluxEmitter;
@@ -31,7 +33,7 @@ export class Pingflux {
    * Register a listener for a probe event.
    * Multiple listeners can be registered for the same event.
    *
-   * @param event - One of `"up"`, `"down"`, `"slow"`, `"probe_error"`.
+   * @param event - One of `"up"`, `"down"`, `"slow"`, `"probe_error"`, `"change"`.
    * @param callback - Function called with the probe result payload.
    *
    * @example
@@ -80,5 +82,27 @@ export class Pingflux {
    */
   stopAll(): void {
     this.monitor.stopAll();
+  }
+
+  /**
+   * List the targets that are currently being watched.
+   *
+   * @example
+   * pf.list(); // [{ protocol: "https", url: "example.com", interval: 5000 }]
+   */
+  list(): Target[] {
+    return this.monitor.list();
+  }
+
+  /**
+   * Last known status of a watched target.
+   *
+   * @returns `null` if the target is not watched or its first probe has not finished yet.
+   *
+   * @example
+   * pf.status("https", "example.com"); // "up" | "down" | "slow" | "probe_error" | null
+   */
+  status(protocol: Protocol, url: string): ProbeStatus | null {
+    return this.monitor.status(protocol, url);
   }
 }
