@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://skillicons.dev/icons?i=nodejs" width="80" alt="pingflux" />
+  <img src="https://raw.githubusercontent.com/AmirVoid12/pingflux/main/assets/logo.svg" width="128" height="128" alt="pingflux logo" />
 </p>
 
 <h1 align="center">pingflux</h1>
@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/npm/v/pingflux?style=flat-square" />
+  <img src="https://img.shields.io/npm/v/pingflux?style=flat-square&color=14b8a6" />
   <img src="https://img.shields.io/badge/runtime-Node.js-339933?style=flat-square" />
   <img src="https://img.shields.io/badge/language-TypeScript-3178c6?style=flat-square" />
   <img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-fcc624?style=flat-square" />
