@@ -96,10 +96,17 @@ A tag with a suffix (`v2.2.0-rc.1`) is published to npm under the `next` dist-ta
 pre-release on GitHub. Re-running a failed release is safe: versions already on npm are skipped and an
 existing GitHub Release is updated.
 
-One-time setup: add a repository secret `NPM_TOKEN` (Settings > Secrets and variables > Actions), an npm
-token with publish rights for `pingflux`. Without it the npm step is skipped with a warning and only the
-GitHub Release is created. To check that every platform still compiles without releasing, run the
-**Prebuilds** workflow by hand from the Actions tab.
+One-time setup: npm publishing uses [Trusted Publishing](https://docs.npmjs.com/trusted-publishers), so
+there is no token or secret to keep. On npmjs.com open the package (Packages > `pingflux` > Settings),
+find **Trusted Publisher**, choose **GitHub Actions** and enter owner `AmirVoid12`, repository `pingflux`,
+workflow filename `release.yml`, no environment, and allow `npm publish`. npm does not validate the entry
+when it is saved; a wrong value only shows up as a failed publish, and an entry that has not been used for
+a first publish within 2 days expires. The job runs on a GitHub-hosted runner with npm 11 and
+`id-token: write`, and provenance is attached automatically. `repository.url` in `package.json` must match
+the GitHub repository.
+
+To check that every platform still compiles without releasing, push a `release/*` branch (Prebuilds and CI
+run on it) or run the **Prebuilds** workflow by hand from the Actions tab.
 
 ## Native code layout
 

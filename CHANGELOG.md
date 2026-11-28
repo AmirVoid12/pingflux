@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [2.1.1] - 2026-11-28
 
 ### Added
-- **Release workflow.** Pushing a `vX.Y.Z` tag now verifies the tag, runs the full CI matrix, builds the prebuilds, publishes to npm with provenance and creates the GitHub Release (notes from this file, tarball, per-platform prebuilds and checksums attached).
+- **Release workflow.** Pushing a `vX.Y.Z` tag now verifies the tag, runs the full CI matrix, builds the prebuilds, publishes to npm with provenance (npm Trusted Publishing, no token needed) and creates the GitHub Release (notes from this file, tarball, per-platform prebuilds and checksums attached).
 - `npm run release-notes -- <version>` prints a version's changelog section.
 
 ### Fixed
