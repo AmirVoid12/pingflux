@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Supported probe protocols.
  *
  * - `http` / `https` — HTTP GET request; resolves ok if status < 400

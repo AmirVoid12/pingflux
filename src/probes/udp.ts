@@ -1,4 +1,4 @@
-﻿import * as dgram from "dgram";
+import * as dgram from "dgram";
 import { ProbeResult } from "../interfaces";
 import { startTimer } from "../utils/timer";
 

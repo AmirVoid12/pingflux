@@ -1,4 +1,4 @@
-﻿import { Monitor } from "./core/monitor";
+import { Monitor } from "./core/monitor";
 import { PingfluxEmitter } from "./core/emitter";
 import { Target, PingfluxEvent, EventType, PingfluxOptions, Protocol } from "./interfaces";
 

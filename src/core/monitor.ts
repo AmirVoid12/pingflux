@@ -1,4 +1,4 @@
-﻿import { PingfluxEmitter } from "./emitter";
+import { PingfluxEmitter } from "./emitter";
 import { Target, ProbeResult, Protocol, PingfluxOptions } from "../interfaces";
 import { httpProbe } from "../probes/http";
 import { tcpProbe } from "../probes/tcp";

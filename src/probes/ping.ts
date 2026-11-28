@@ -1,4 +1,4 @@
-﻿import { ProbeResult } from "../interfaces";
+import { ProbeResult } from "../interfaces";
 import { rawPing } from "../utils/probes/ping";
 
 /**
