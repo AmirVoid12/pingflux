@@ -76,6 +76,7 @@ static void set_int_or_null(napi_env env, napi_value obj, const char *key, int v
 }
 
 static void complete_ping(napi_env env, napi_status status, void *data) {
+    (void)status;
     ping_task_t *task = (ping_task_t *)data;
     napi_value result;
     napi_create_object(env, &result);
