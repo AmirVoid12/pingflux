@@ -1,6 +1,6 @@
 {
   "name": "pingflux",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "A lightweight, event-driven network diagnostics and observability SDK for Node.js",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -10,6 +10,7 @@
     "pretest": "npm run build",
     "test": "node --test",
     "smoke": "node scripts/icmp-smoke.js",
+    "release-notes": "node scripts/release-notes.js",
     "prebuilds": "prebuildify --napi --strip",
     "prepublishOnly": "npm run build"
   },
@@ -56,7 +57,6 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
-    "node-gyp": "^13.0.2",
     "node-gyp-build": "^4.8.4"
   }
 }

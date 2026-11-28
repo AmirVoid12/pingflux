@@ -1,13 +1,17 @@
 name: Prebuilds
 
-# Builds the native ICMP addon for every supported OS/arch when a version tag is pushed.
-# The combined `prebuilds` artifact is what gets published inside the npm package, so
-# users on these platforms never need a compiler (`node-gyp-build` falls back to
-# compiling only when no prebuild matches).
+# Builds the native ICMP addon for every supported OS/arch. release.yml calls this on a
+# version tag; it can also be started by hand (Actions > Prebuilds > Run workflow) to
+# check that every platform still compiles.
+# The combined `prebuilds` artifact is what ships inside the npm package, so users on
+# these platforms never need a compiler (`node-gyp-build` falls back to compiling only
+# when no prebuild matches).
 
 on:
+  # Release branches are built too, so a broken prebuild is found before the tag is created.
   push:
-    tags: ["v*"]
+    branches: ["release/**"]
+  workflow_call:
   workflow_dispatch:
 
 jobs:
@@ -30,7 +34,18 @@ jobs:
         with:
           node-version: 22
 
-      - run: npm install --include=dev
+      # windows-latest ships Visual Studio 2026 (v18), which the node-gyp bundled with npm (v11) does
+      # not recognise. A node-gyp in node_modules/.bin wins over npm's own, so install a current one
+      # there on Windows (it needs Node >= 22.22, hence Node 22 above); prebuildify then uses it.
+      - name: Install
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            npm install --include=dev --ignore-scripts
+            npm install --no-save --ignore-scripts node-gyp@latest
+          else
+            npm install --include=dev
+          fi
 
       - run: npm run prebuilds
 

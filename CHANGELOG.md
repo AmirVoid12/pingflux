@@ -5,6 +5,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-11-28
+
+### Added
+- **Release workflow.** Pushing a `vX.Y.Z` tag now verifies the tag, runs the full CI matrix, builds the prebuilds, publishes to npm with provenance and creates the GitHub Release (notes from this file, tarball, per-platform prebuilds and checksums attached).
+- `npm run release-notes -- <version>` prints a version's changelog section.
+
+### Fixed
+- Installing on Node 18 and 20 failed when the addon had to be compiled: `node-gyp@13` was a runtime dependency and it requires Node 22.22 or newer. `node-gyp` is no longer a dependency; the `install` script uses the `node-gyp` that npm ships with the running Node, which is always compatible with it.
+
+### Changed
+- CI and the Windows prebuild use a current `node-gyp` on `windows-latest`: its Visual Studio 2026 is not recognised by the `node-gyp` bundled with npm. Windows CI therefore runs Node 22 and 24; Linux runs Node 18, 20, 22 and 24. The addon uses N-API, so a build made with Node 22+ loads on older Node too.
+- The `Prebuilds` workflow is reusable (`workflow_call`) and no longer starts on tags by itself; it can still be run by hand.
+- `CI` is reusable and acts as the gate of the release workflow.
+
 ## [2.1.0] - 2026-11-28
 
 ### Added
@@ -44,6 +58,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Initial releases: HTTP, HTTPS, TCP, UDP, DNS and ICMP probes with an event-driven monitor.
 
-[Unreleased]: https://github.com/AmirVoid12/pingflux/compare/v2.1.0...develop
+[Unreleased]: https://github.com/AmirVoid12/pingflux/compare/v2.1.1...develop
+[2.1.1]: https://github.com/AmirVoid12/pingflux/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/AmirVoid12/pingflux/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/AmirVoid12/pingflux/compare/v1.0.3...v2.0.0
