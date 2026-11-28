@@ -1,8 +1,7 @@
 #ifndef PINGFLUX_SOCKET_H
 #define PINGFLUX_SOCKET_H
 
-#define IP_VERSION_4 4
-#define IP_VERSION_6 6
+#include "platform.h"
 
 #define ICMP_SOCKET_MODE_RAW  1
 #define ICMP_SOCKET_MODE_DGRAM 2
