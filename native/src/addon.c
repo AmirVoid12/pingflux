@@ -24,6 +24,7 @@ typedef struct {
     int timeout_ms;
     int count;
     int ttl;
+    char iface[PING_IFACE_LEN];
 
     probe_result_t results[MAX_COUNT];
     int result_count;
@@ -50,6 +51,7 @@ static void execute_ping(napi_env env, void *data) {
     params.timeout_ms = task->timeout_ms;
     params.count = task->count;
     params.ttl = task->ttl;
+    snprintf(params.iface, sizeof(params.iface), "%s", task->iface);
 
     int n = platform_ping(&params, task->results, task->fatal_error, sizeof(task->fatal_error));
     if (n < 0) {
@@ -209,8 +211,8 @@ static void complete_ping(napi_env env, napi_status status, void *data) {
 }
 
 static napi_value ping_icmp(napi_env env, napi_callback_info info) {
-    size_t argc = 7;
-    napi_value args[7];
+    size_t argc = 8;
+    napi_value args[8];
     napi_get_cb_info(env, info, &argc, args, NULL, NULL);
 
     ping_task_t *task = (ping_task_t *)calloc(1, sizeof(ping_task_t));
@@ -249,6 +251,15 @@ static napi_value ping_icmp(napi_env env, napi_callback_info info) {
         int32_t ttl_val;
         napi_get_value_int32(env, args[6], &ttl_val);
         task->ttl = ttl_val;
+    }
+
+    task->iface[0] = '\0';
+    if (argc >= 8) {
+        napi_valuetype t;
+        if (napi_typeof(env, args[7], &t) == napi_ok && t == napi_string) {
+            size_t iface_len;
+            napi_get_value_string_utf8(env, args[7], task->iface, sizeof(task->iface), &iface_len);
+        }
     }
 
     napi_value promise;

@@ -3,6 +3,8 @@ import { PingfluxEmitter } from "./core/emitter";
 import { Target, PingfluxEvent, EventType, PingfluxOptions, Protocol, ProbeStatus } from "./interfaces";
 
 export type { Target, PingfluxEvent, EventType, PingfluxOptions, Protocol, ProbeStatus } from "./interfaces";
+export type { PingOptions, PingStats, PingReport } from "./interfaces";
+export { ping } from "./probes/ping";
 
 export class Pingflux {
   private emitter: PingfluxEmitter;

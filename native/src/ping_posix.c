@@ -1,8 +1,18 @@
-#define _POSIX_C_SOURCE 199309L
 /*
- * Linux backend: unprivileged SOCK_DGRAM ICMP sockets with a SOCK_RAW fallback.
- * The socket / packet helpers live in socket.c and icmp.c.
+ * POSIX backend, shared by Linux and macOS: unprivileged SOCK_DGRAM ICMP sockets
+ * with a SOCK_RAW fallback. The socket / packet helpers live in socket.c and icmp.c,
+ * which also hold every platform difference (see icmp_v4_has_ip_header()).
  */
+
+/*
+ * Linux needs this for clock_gettime(). On Darwin it must NOT be defined: a POSIX
+ * feature macro there hides the BSD types (u_char, u_short, ...) that <netinet/ip.h>
+ * relies on, and the build breaks.
+ */
+#if !defined(__APPLE__)
+#define _POSIX_C_SOURCE 199309L
+#endif
+
 #include <stdio.h>
 #include <string.h>
 #include <errno.h>
@@ -62,9 +72,13 @@ static void send_and_wait_one(int sock, int mode, const ping_params_t *p, int se
             continue;
         }
 
-        /* In SOCK_DGRAM mode the kernel rewrites the echo id, so it cannot be matched. */
+        /*
+         * In SOCK_DGRAM mode the kernel may rewrite the echo id, so it cannot be matched there.
+         * Replies are therefore also required to echo our payload: macOS hands every ICMP /
+         * ICMPv6 message to every datagram socket, so the sequence number alone is a weak filter.
+         */
         int id_ok = (mode == ICMP_SOCKET_MODE_DGRAM) || (reply.id == p->id);
-        if (reply.type == expected_type && id_ok && reply.seq == seq) {
+        if (reply.type == expected_type && id_ok && reply.seq == seq && reply.payload_ok) {
             out->ok = 1;
             out->latency_ms = now_ms() - start;
             out->ttl = out_ttl;
@@ -75,6 +89,12 @@ static void send_and_wait_one(int sock, int mode, const ping_params_t *p, int se
 
         const char *reason = icmp_error_reason(p->ip_version, reply.type, reply.code);
         if (reason != NULL) {
+            /* An error only counts when it quotes the echo request we just sent. */
+            int orig_id_ok = (mode == ICMP_SOCKET_MODE_DGRAM) || (reply.orig_id == p->id);
+            if (!reply.orig_valid || reply.orig_seq != seq || !orig_id_ok) {
+                continue;
+            }
+
             out->ok = 0;
             out->ttl = out_ttl;
             out->icmp_type = reply.type;
@@ -98,6 +118,11 @@ int platform_ping(const ping_params_t *p, probe_result_t *results, char *fatal, 
     }
 
     icmp_socket_set_timeout(sock, p->timeout_ms);
+    if (p->iface[0] != '\0' && icmp_socket_bind_interface(sock, p->ip_version, p->iface) != 0) {
+        snprintf(fatal, fatal_len, "ERR_BIND_INTERFACE_FAILED:%d", errno);
+        icmp_socket_close(sock);
+        return -1;
+    }
     if (p->ttl > 0) {
         icmp_socket_set_ttl(sock, p->ip_version, p->ttl);
     }
