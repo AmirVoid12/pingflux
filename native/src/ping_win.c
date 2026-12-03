@@ -198,6 +198,11 @@ int platform_ping(const ping_params_t *p, probe_result_t *results, char *fatal, 
     if (count < 1) count = 1;
     if (count > PING_MAX_COUNT) count = PING_MAX_COUNT;
 
+    if (p->iface[0] != '\0') {
+        snprintf(fatal, fatal_len, "ERR_INTERFACE_UNSUPPORTED");
+        return -1;
+    }
+
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
         snprintf(fatal, fatal_len, "ERR_SOCKET_OPEN_FAILED:%d", WSAGetLastError());
         return -1;

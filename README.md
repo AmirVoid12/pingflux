@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/npm/v/pingflux?style=flat-square&color=14b8a6" />
   <img src="https://img.shields.io/badge/runtime-Node.js-339933?style=flat-square" />
   <img src="https://img.shields.io/badge/language-TypeScript-3178c6?style=flat-square" />
-  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-fcc624?style=flat-square" />
+  <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-fcc624?style=flat-square" />
 </p>
 
 <p align="center">
@@ -29,7 +29,7 @@
 
 six protocols supported out of the box: `http`, `https`, `tcp`, `udp`, `dns`, and `ping` (ICMP, powered by a native C addon). each probe returns latency, status, and an optional error message. slow responses get their own event so you can distinguish degraded service from total failure.
 
-> **platform support:** pingflux runs on **Linux** (x64, arm64) and **Windows** (x64; arm64 builds from source). macOS is planned. see the [roadmap](https://github.com/AmirVoid12/pingflux/wiki/Roadmap).
+> **platform support:** pingflux runs on **Linux** (x64, arm64), **macOS** (Apple Silicon and Intel) and **Windows** (x64; arm64 builds from source). `ping` needs no root or Administrator rights on macOS and Windows, and on most Linux systems. see [Platform Support](https://github.com/AmirVoid12/pingflux/wiki/Platform-Support) for the full matrix.
 
 ---
 
@@ -44,9 +44,10 @@ requires Node.js 16 or newer. the package ships a small native addon for ICMP: a
 | platform | build requirements |
 |---|---|
 | Linux | `gcc`, `make`, `python3` |
+| macOS | Xcode Command Line Tools (`xcode-select --install`) and `python3` |
 | Windows | Visual Studio Build Tools ("Desktop development with C++") and `python3` |
 
-on macOS, npm refuses the install with `EBADPLATFORM`.
+prebuilt binaries are shipped for `linux-x64`, `linux-arm64`, `win32-x64`, `darwin-arm64` and `darwin-x64`, so on those systems no compiler is needed at all.
 
 ---
 
@@ -79,8 +80,11 @@ full documentation lives in the **[wiki](https://github.com/AmirVoid12/pingflux/
 | [Getting Started](https://github.com/AmirVoid12/pingflux/wiki/Getting-Started) | requirements, install, options |
 | [Protocols](https://github.com/AmirVoid12/pingflux/wiki/Protocols) | `http`, `https`, `tcp`, `udp`, `dns`, `ping` |
 | [Events](https://github.com/AmirVoid12/pingflux/wiki/Events) | event types and payload |
+| [Platform Support](https://github.com/AmirVoid12/pingflux/wiki/Platform-Support) | what works where: Linux, macOS, Windows |
 | [ICMP Ping](https://github.com/AmirVoid12/pingflux/wiki/ICMP-Ping) | how the native addon works, permissions, errors |
+| [Ping API](https://github.com/AmirVoid12/pingflux/wiki/Ping-API) | the standalone `ping()` function: stats, ttl, hops |
 | [Native Addon](https://github.com/AmirVoid12/pingflux/wiki/Native-Addon) | build, prebuilds, source layout |
+| [Testing](https://github.com/AmirVoid12/pingflux/wiki/Testing) | test suites, CI matrix, how to verify a platform |
 | [Troubleshooting](https://github.com/AmirVoid12/pingflux/wiki/Troubleshooting) | common problems and fixes |
 | [Roadmap](https://github.com/AmirVoid12/pingflux/wiki/Roadmap) | what is planned |
 
@@ -275,6 +279,7 @@ sends an ICMP echo request and waits for a matching reply. this is done by a nat
 | platform | implementation | privileges |
 |---|---|---|
 | Linux | unprivileged `SOCK_DGRAM` ICMP socket, falls back to `SOCK_RAW` | none in most cases, see below |
+| macOS | unprivileged `SOCK_DGRAM` ICMP socket (`SOCK_RAW` when running as root) | none, always allowed |
 | Windows | `IcmpSendEcho` / `Icmp6SendEcho2` (iphlpapi) | none, no Administrator rights needed |
 
 `url` can be an IPv4/IPv6 address or a hostname. hostnames are resolved with the OS resolver before each probe (`/etc/hosts` is honoured). if a name has both A and AAAA records, IPv4 is used. the reported latency is the ICMP round trip only, it does not include the DNS lookup.
@@ -298,7 +303,46 @@ sudo setcap cap_net_raw+ep $(which node)
 sudo node app.js
 ```
 
+**macOS.** nothing to configure: every user may open a datagram ICMP socket, exactly like the system `ping` does. replies are matched by type, sequence number and echoed payload rather than by identifier, because macOS delivers all ICMP traffic to every datagram socket.
+
 details, error messages and native result fields: [ICMP Ping wiki page](https://github.com/AmirVoid12/pingflux/wiki/ICMP-Ping).
+
+---
+
+### `ping(target, options?)`
+
+a standalone function for when you want one answer instead of a monitor. it exposes what the `ping` protocol keeps internal: ttl, estimated hop count and, for several packets, loss and latency statistics. it never throws, failures come back as `ok: false`.
+
+```typescript
+import { ping } from "pingflux";
+
+const r = await ping("1.1.1.1", { count: 5, timeout: 1000 });
+
+r.ok;                 // true when the last packet got a reply
+r.address;            // "1.1.1.1" (the IP that was probed, after DNS resolution)
+r.latency;            // round trip of the last packet in ms
+r.ttl;                // TTL / hop limit of the last reply, null where the OS does not expose it
+r.hops;               // estimated number of hops
+r.stats;              // { sent, received, lossPercent, min, max, avg, jitter } when count > 1
+```
+
+| option | type | default | description |
+|---|---|---|---|
+| `timeout` | `number` | `2000` | per-packet timeout in ms (1–60000) |
+| `count` | `number` | `1` | packets to send one after the other (1–64) |
+| `ttl` | `number` | `0` | IP TTL / hop limit of the outgoing packets, `0` = system default |
+| `interface` | `string` | routing table | send through one network interface: `"en0"` on macOS, `"eth0"` on Linux. not supported on Windows |
+
+**pick the interface (macOS and Linux).** with `interface` the echo request leaves through exactly that interface, which is how you check one link on a machine with Wi-Fi, Ethernet and a VPN. on macOS this is Apple's `IP_BOUND_IF` / `IPV6_BOUND_IF` socket option (no root needed), on Linux `SO_BINDTODEVICE` (unprivileged from kernel 5.7). note that a VPN configured with "include all networks" can still reroute the packet on macOS.
+
+```typescript
+const wifi = await ping("1.1.1.1", { interface: "en0", count: 3 });
+const vpn  = await ping("10.0.0.1", { interface: "utun3" });
+```
+
+an unknown interface comes back as `ERR_BIND_INTERFACE_FAILED:<errno> (ENXIO: no such network interface)`; on Windows as `ERR_INTERFACE_UNSUPPORTED`.
+
+accepts everything the `ping` protocol accepts: IPv4, IPv6, hostnames, an ignored port suffix. more in the [Ping API wiki page](https://github.com/AmirVoid12/pingflux/wiki/Ping-API).
 
 ---
 
@@ -350,7 +394,7 @@ if a probe takes longer than the interval, the next scheduled run is skipped. th
 
 - **TypeScript** — fully typed, interfaces exported
 - **Node.js built-ins** — `net`, `dgram`, `dns`, `http`, `https`
-- **native C addon (N-API)** — ICMP echo, IPv4 and IPv6: `SOCK_DGRAM` / `SOCK_RAW` on Linux, `IcmpSendEcho` / `Icmp6SendEcho2` on Windows
+- **native C addon (N-API)** — ICMP echo, IPv4 and IPv6: `SOCK_DGRAM` / `SOCK_RAW` on Linux and macOS, `IcmpSendEcho` / `Icmp6SendEcho2` on Windows
 - `process.hrtime.bigint()` for sub-millisecond latency measurement
 
 ---

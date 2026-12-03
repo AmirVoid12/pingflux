@@ -15,6 +15,17 @@
           "cflags": ["-Wall", "-Wextra", "-O2"],
           "libraries": ["-lm"]
         }],
+        ["OS=='mac'", {
+          "sources": [
+            "native/src/ping_posix.c",
+            "native/src/icmp.c",
+            "native/src/socket.c"
+          ],
+          "xcode_settings": {
+            "MACOSX_DEPLOYMENT_TARGET": "10.15",
+            "OTHER_CFLAGS": ["-Wall", "-Wextra", "-O2"]
+          }
+        }],
         ["OS=='win'", {
           "sources": [
             "native/src/ping_win.c"

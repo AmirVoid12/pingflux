@@ -3,8 +3,8 @@ name: Release
 # Runs when a version tag is pushed (see CONTRIBUTING.md > Cutting a release):
 #
 #   verify     tag == package.json version, tag commit is on main, CHANGELOG has notes
-#   ci         the full Linux + Windows test matrix as a gate
-#   prebuilds  native addon for linux-x64, linux-arm64, win32-x64
+#   ci         the full Linux + Windows + macOS test matrix as a gate
+#   prebuilds  native addon for linux-x64, linux-arm64, win32-x64, darwin-arm64, darwin-x64
 #   release    pack the npm tarball with the prebuilds, publish to npm (provenance),
 #              create the GitHub Release with notes taken from CHANGELOG.md
 #
@@ -117,7 +117,7 @@ jobs:
       - name: Check the tarball contains a prebuild for every platform
         run: |
           tar -tzf "$TARBALL" > contents.txt
-          for p in linux-x64 linux-arm64 win32-x64; do
+          for p in linux-x64 linux-arm64 win32-x64 darwin-arm64 darwin-x64; do
             if ! grep -Eq "^package/prebuilds/$p/.*\.node$" contents.txt; then
               echo "::error::$TARBALL has no prebuild for $p"
               exit 1

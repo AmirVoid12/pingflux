@@ -8,7 +8,8 @@
     "install": "node-gyp-build || node-gyp rebuild",
     "build": "tsc",
     "pretest": "npm run build",
-    "test": "node --test",
+    "test": "npm run test:native && node --test",
+    "test:native": "node scripts/native-tests.js",
     "smoke": "node scripts/icmp-smoke.js",
     "release-notes": "node scripts/release-notes.js",
     "prebuilds": "prebuildify --napi --strip",
@@ -16,7 +17,7 @@
   },
   "files": [
     "dist",
-    "native",
+    "native/src",
     "binding.gyp",
     "prebuilds"
   ],
@@ -28,7 +29,10 @@
     "dns",
     "http",
     "latency",
-    "diagnostics"
+    "diagnostics",
+    "icmp",
+    "macos",
+    "monitoring"
   ],
   "author": "AmirVoid12 (https://github.com/AmirVoid12)",
   "license": "MIT",
@@ -42,6 +46,7 @@
   "homepage": "https://github.com/AmirVoid12/pingflux#readme",
   "os": [
     "linux",
+    "darwin",
     "win32"
   ],
   "cpu": [

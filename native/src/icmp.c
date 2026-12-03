@@ -1,7 +1,16 @@
 #include "icmp.h"
 #include <string.h>
 
+#define IP_PROTO_ICMP   1
+#define IP_PROTO_ICMPV6 58
+#define IPV4_MIN_HEADER 20
+#define IPV6_HEADER_LEN 40
+#define ICMP_HEADER_LEN 8
+
 static const char PAYLOAD[] = "pingflux-icmp-probe";
+
+/* The payload must fill the packet exactly (header + payload == ICMP_PACKET_SIZE). */
+typedef char icmp_payload_size_check[(sizeof(PAYLOAD) == ICMP_PAYLOAD_LEN) ? 1 : -1];
 
 static unsigned short icmp_checksum(const unsigned char *buf, int len) {
     unsigned int sum = 0;
@@ -24,7 +33,6 @@ static unsigned short icmp_checksum(const unsigned char *buf, int len) {
 }
 
 void icmp_build_packet(unsigned char *out, int ip_version, int id, int seq) {
-    int payload_len = ICMP_PACKET_SIZE - 8;
     memset(out, 0, ICMP_PACKET_SIZE);
 
     out[0] = (ip_version == IP_VERSION_6) ? ICMPV6_ECHO_REQUEST : ICMPV4_ECHO_REQUEST;
@@ -36,9 +44,13 @@ void icmp_build_packet(unsigned char *out, int ip_version, int id, int seq) {
     out[6] = (unsigned char)((seq >> 8) & 0xff);
     out[7] = (unsigned char)(seq & 0xff);
 
-    int copy_len = payload_len < (int)sizeof(PAYLOAD) ? payload_len : (int)sizeof(PAYLOAD);
-    memcpy(out + 8, PAYLOAD, copy_len);
+    memcpy(out + ICMP_HEADER_LEN, PAYLOAD, ICMP_PAYLOAD_LEN);
 
+    /*
+     * ICMPv6 needs a pseudo-header checksum that includes the source address,
+     * which only the kernel knows. It computes it for ICMPv6 sockets (RFC 3542,
+     * section 3.1), so the field is left at zero for IPv6.
+     */
     if (ip_version != IP_VERSION_6) {
         unsigned short cksum = icmp_checksum(out, ICMP_PACKET_SIZE);
         out[2] = (unsigned char)((cksum >> 8) & 0xff);
@@ -46,34 +58,102 @@ void icmp_build_packet(unsigned char *out, int ip_version, int id, int seq) {
     }
 }
 
-int icmp_parse_reply(const unsigned char *buf, int len, int ip_version, int mode, icmp_reply_t *reply) {
-    const unsigned char *icmp;
+/*
+ * Dest Unreachable / Time Exceeded carry the start of the packet that caused
+ * them. Pull the identifier / sequence out of the echo request quoted in there,
+ * so an error can be matched to the probe that is currently in flight.
+ */
+static void parse_quoted_echo(const unsigned char *icmp, int icmp_len, int ip_version, icmp_reply_t *reply) {
+    const unsigned char *quoted = icmp + ICMP_HEADER_LEN;
+    const unsigned char *echo;
+    int expected_type;
 
     if (ip_version == IP_VERSION_6) {
-        if (len < 8) {
-            return -1;
+        if (icmp_len < ICMP_HEADER_LEN + IPV6_HEADER_LEN + ICMP_HEADER_LEN) {
+            return;
         }
-        icmp = buf;
-    } else if (mode == ICMP_SOCKET_MODE_DGRAM) {
-        if (len < 8) {
-            return -1;
+        /* Version 6 and next header ICMPv6 (extension headers are not followed). */
+        if ((quoted[0] >> 4) != 6 || quoted[6] != IP_PROTO_ICMPV6) {
+            return;
         }
-        icmp = buf;
+        echo = quoted + IPV6_HEADER_LEN;
+        expected_type = ICMPV6_ECHO_REQUEST;
     } else {
-        if (len < 20 + 8) {
+        int ihl;
+
+        if (icmp_len < ICMP_HEADER_LEN + IPV4_MIN_HEADER + ICMP_HEADER_LEN) {
+            return;
+        }
+        if ((quoted[0] >> 4) != 4) {
+            return;
+        }
+        ihl = (quoted[0] & 0x0f) * 4;
+        if (ihl < IPV4_MIN_HEADER || quoted[9] != IP_PROTO_ICMP ||
+            icmp_len < ICMP_HEADER_LEN + ihl + ICMP_HEADER_LEN) {
+            return;
+        }
+        echo = quoted + ihl;
+        expected_type = ICMPV4_ECHO_REQUEST;
+    }
+
+    if (echo[0] != expected_type) {
+        return;
+    }
+
+    reply->orig_valid = 1;
+    reply->orig_id  = (echo[4] << 8) | echo[5];
+    reply->orig_seq = (echo[6] << 8) | echo[7];
+}
+
+int icmp_parse_reply(const unsigned char *buf, int len, int ip_version, int mode, icmp_reply_t *reply) {
+    const unsigned char *icmp;
+    int icmp_len;
+
+    memset(reply, 0, sizeof(*reply));
+
+    if (ip_version != IP_VERSION_6 && icmp_v4_has_ip_header(mode)) {
+        int ihl;
+
+        if (len < IPV4_MIN_HEADER + ICMP_HEADER_LEN) {
             return -1;
         }
-        int ihl = (buf[0] & 0x0f) * 4;
-        if (ihl < 20 || len < ihl + 8) {
+        if ((buf[0] >> 4) != 4) {
+            return -1;
+        }
+        ihl = (buf[0] & 0x0f) * 4;
+        if (ihl < IPV4_MIN_HEADER || len < ihl + ICMP_HEADER_LEN) {
             return -1;
         }
         icmp = buf + ihl;
+        icmp_len = len - ihl;
+    } else {
+        if (len < ICMP_HEADER_LEN) {
+            return -1;
+        }
+        icmp = buf;
+        icmp_len = len;
     }
 
     reply->type = icmp[0];
     reply->code = icmp[1];
     reply->id   = (icmp[4] << 8) | icmp[5];
     reply->seq  = (icmp[6] << 8) | icmp[7];
+
+    if (ip_version == IP_VERSION_6) {
+        if (reply->type == ICMPV6_ECHO_REPLY) {
+            reply->payload_ok = icmp_len >= ICMP_HEADER_LEN + ICMP_PAYLOAD_LEN &&
+                                memcmp(icmp + ICMP_HEADER_LEN, PAYLOAD, ICMP_PAYLOAD_LEN) == 0;
+        } else if (reply->type == ICMPV6_DEST_UNREACH || reply->type == ICMPV6_TIME_EXCEEDED) {
+            parse_quoted_echo(icmp, icmp_len, ip_version, reply);
+        }
+    } else {
+        if (reply->type == ICMPV4_ECHO_REPLY) {
+            reply->payload_ok = icmp_len >= ICMP_HEADER_LEN + ICMP_PAYLOAD_LEN &&
+                                memcmp(icmp + ICMP_HEADER_LEN, PAYLOAD, ICMP_PAYLOAD_LEN) == 0;
+        } else if (reply->type == ICMPV4_DEST_UNREACH || reply->type == ICMPV4_TIME_EXCEEDED) {
+            parse_quoted_echo(icmp, icmp_len, ip_version, reply);
+        }
+    }
 
     return 0;
 }
