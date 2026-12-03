@@ -5,6 +5,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- **macOS support.** The ICMP backend now builds and runs on macOS (Apple Silicon and Intel) with the same unprivileged `SOCK_DGRAM` socket Apple's own `ping` uses, and a `SOCK_RAW` fallback for root. No root, no setup.
+- `interface` option for `ping()`: send through a given network interface. Uses Apple's `IP_BOUND_IF` / `IPV6_BOUND_IF` on macOS and `SO_BINDTODEVICE` on Linux. Windows reports `ERR_INTERFACE_UNSUPPORTED`. New errors: `ERR_BIND_INTERFACE_FAILED:<errno>`, `ERR_INTERFACE_UNSUPPORTED`.
+- Standalone `ping(target, options)` function with ttl, hop estimate and multi-packet loss / min / avg / max / jitter statistics.
+- `darwin-arm64` and `darwin-x64` prebuilds, and macOS (arm64 and Intel) in the CI matrix.
+- Native unit test (`npm run test:native`) that checks the reply parser for both IPv4 datagram layouts (with and without the IP header), so the macOS code path is covered on Linux CI too.
+
+### Changed
+- Reply matching is stricter: a reply must echo the probe payload, and ICMP errors must quote our own request. macOS hands every ICMP message to every datagram socket, so type and sequence number alone are not enough.
+- `package.json` `os` allows `darwin`.
+- ICMPv6 sockets no longer set `IPV6_CHECKSUM` on Apple platforms (the kernel computes the checksum).
+
 ## [2.1.2] - 2026-11-28
 
 ### Changed
