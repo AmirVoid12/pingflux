@@ -1,3 +1,11 @@
+/*
+ * Apple hides the RFC 3542 advanced IPv6 API (IPV6_RECVHOPLIMIT, IPV6_HOPLIMIT, ...) in
+ * <netinet6/in6.h> unless this macro is defined before the first system header.
+ */
+#if defined(__APPLE__) && !defined(__APPLE_USE_RFC_3542)
+#define __APPLE_USE_RFC_3542 1
+#endif
+
 #include "socket.h"
 #include <sys/socket.h>
 #include <netinet/in.h>
