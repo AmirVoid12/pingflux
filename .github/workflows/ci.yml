@@ -19,13 +19,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
         node: [18, 20, 22, 24]
         exclude:
           # Compiling on windows-latest needs node-gyp 13 (see the step below), which needs Node >= 22.22.
           # The addon uses N-API, so a build made with Node 22+ also loads on older Node.
           - { os: windows-latest, node: 18 }
           - { os: windows-latest, node: 20 }
+          # macos-latest is Apple Silicon on the newest macOS and Xcode. Node 18 is end-of-life and
+          # its bundled node-gyp predates that toolchain; Linux still covers Node 18.
+          - { os: macos-latest, node: 18 }
+        include:
+          # macos-latest is arm64. Intel is kept on its own runner label (available until the macOS 15
+          # image is retired in fall 2027) so that darwin-x64 keeps compiling and passing.
+          - { os: macos-15-intel, node: 22 }
 
     steps:
       - uses: actions/checkout@v4
@@ -39,6 +46,8 @@ jobs:
       - name: Allow unprivileged ICMP (Linux)
         if: runner.os == 'Linux'
         run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+
+      # macOS needs no setup either: the unprivileged SOCK_DGRAM ICMP socket is always allowed there.
 
       # devDependencies are needed for the TypeScript build; `install` also compiles the native addon.
       - name: Install (builds the native addon)
@@ -88,8 +97,10 @@ jobs:
           npm pack --dry-run --json > pack.json
           node -e '
             const files = JSON.parse(require("fs").readFileSync("pack.json", "utf8"))[0].files.map((f) => f.path);
-            const need = ["dist/index.js", "dist/index.d.ts", "binding.gyp", "native/src/addon.c", "native/src/ping_posix.c", "native/src/ping_win.c", "native/src/platform.h"];
+            const need = ["dist/index.js", "dist/index.d.ts", "binding.gyp", "native/src/addon.c", "native/src/ping_posix.c", "native/src/ping_win.c", "native/src/platform.h", "native/src/icmp.c", "native/src/socket.c"];
             const missing = need.filter((f) => !files.includes(f));
             if (missing.length) { console.error("missing from package:", missing); process.exit(1); }
+            const leaked = files.filter((f) => f.startsWith("native/test/") || f.startsWith("test/") || f.startsWith("src/"));
+            if (leaked.length) { console.error("should not be published:", leaked); process.exit(1); }
             console.log("package ok,", files.length, "files");
           '
