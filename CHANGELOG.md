@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-03
+
 ### Added
 - **macOS support.** The ICMP backend now builds and runs on macOS (Apple Silicon and Intel) with the same unprivileged `SOCK_DGRAM` socket Apple's own `ping` uses, and a `SOCK_RAW` fallback for root. No root, no setup.
 - `interface` option for `ping()`: send through a given network interface. Uses Apple's `IP_BOUND_IF` / `IPV6_BOUND_IF` on macOS and `SO_BINDTODEVICE` on Linux. Windows reports `ERR_INTERFACE_UNSUPPORTED`. New errors: `ERR_BIND_INTERFACE_FAILED:<errno>`, `ERR_INTERFACE_UNSUPPORTED`.
@@ -16,6 +18,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Reply matching is stricter: a reply must echo the probe payload, and ICMP errors must quote our own request. macOS hands every ICMP message to every datagram socket, so type and sequence number alone are not enough.
 - `package.json` `os` allows `darwin`.
 - ICMPv6 sockets no longer set `IPV6_CHECKSUM` on Apple platforms (the kernel computes the checksum).
+
+### Fixed
+- macOS build: Apple hides the RFC 3542 IPv6 constants (`IPV6_RECVHOPLIMIT`, `IPV6_HOPLIMIT`) unless `__APPLE_USE_RFC_3542` is defined.
 
 ## [2.1.2] - 2026-11-28
 
@@ -76,7 +81,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Initial releases: HTTP, HTTPS, TCP, UDP, DNS and ICMP probes with an event-driven monitor.
 
-[Unreleased]: https://github.com/AmirVoid12/pingflux/compare/v2.1.2...main
+[Unreleased]: https://github.com/AmirVoid12/pingflux/compare/v2.2.0...main
+[2.2.0]: https://github.com/AmirVoid12/pingflux/compare/v2.1.2...v2.2.0
 [2.1.2]: https://github.com/AmirVoid12/pingflux/compare/v2.1.1...v2.1.2
 [2.1.1]: https://github.com/AmirVoid12/pingflux/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/AmirVoid12/pingflux/compare/v2.0.0...v2.1.0
