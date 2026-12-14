@@ -79,15 +79,15 @@ import { Pingflux, traceRoute, scanPorts } from "pingflux";
 const pf = new Pingflux();
 pf.watch({
   protocol: "https",
-  url: "example.com/health",
+  url: "amirvoid12.ir/health",
   http: { expectStatus: [200], expectBody: "ok", timeout: 5000, minCertDays: 14 },
 });
 
-pf.stats("https", "example.com/health"); // uptime, p50 / p95 / p99, jitter
+pf.stats("https", "amirvoid12.ir/health"); // uptime, p50 / p95 / p99, jitter
 pf.snapshot();                           // JSON view of every target
 pf.metrics();                            // Prometheus text for a /metrics endpoint
-await pf.waitFor("https", "example.com/health", "up");
-await pf.probeOnce({ protocol: "tcp", url: "example.com:443" });
+await pf.waitFor("https", "amirvoid12.ir/health", "up");
+await pf.probeOnce({ protocol: "tcp", url: "amirvoid12.ir:443" });
 
 await traceRoute("1.1.1.1");
 await scanPorts("127.0.0.1", "22,80,8000-8010"); // only scan hosts you may test
@@ -97,10 +97,10 @@ CLI:
 
 ```bash
 npx pingflux 1.1.1.1                       # same as: pingflux ping 1.1.1.1
-npx pingflux ping example.com -c 10 -i 500 # 10 packets, 500 ms apart
+npx pingflux ping amirvoid12.ir -c 10 -i 500 # 10 packets, 500 ms apart
 npx pingflux trace 1.1.1.1
 npx pingflux scan 127.0.0.1 1-1024 --all
-npx pingflux http https://example.com
+npx pingflux http https://amirvoid12.ir
 ```
 
 Every command takes `--json` for scripts and `--no-color` (or `NO_COLOR`). Exit code 0 means success, 1 an unreachable target, 2 a usage error. `pingflux help <command>` lists the options. See the [CLI page](https://github.com/AmirVoid12/pingflux/wiki/CLI) in the wiki.
@@ -117,7 +117,7 @@ cd native && make ios      # arm64 static library, needs Xcode
 For iOS 14+ and macOS 11+, add this repository as a Swift package and use `PingFluxKit`:
 
 ```swift
-let replies = try await PingFlux.ping("example.com", count: 4)
+let replies = try await PingFlux.ping("amirvoid12.ir", count: 4)
 let viaWifi = try await PingFlux.ping("1.1.1.1", ttl: 64, interface: "en0")
 ```
 
@@ -357,7 +357,7 @@ sends an ICMP echo request and waits for a matching reply. this is done by a nat
 
 ```typescript
 pf.watch({ protocol: "ping", url: "1.1.1.1" });
-pf.watch({ protocol: "ping", url: "example.com" });
+pf.watch({ protocol: "ping", url: "amirvoid12.ir" });
 pf.watch({ protocol: "ping", url: "2606:4700:4700::1111", interval: 3000 });
 ```
 
@@ -426,7 +426,7 @@ accepts everything the `ping` protocol accepts: IPv4, IPv6, hostnames, an ignore
 | `tcp` | `host:port` | `amirvoid12.ir:443` |
 | `udp` | `host:port` | `1.2.3.4:9000` |
 | `dns` | hostname (port suffix ignored) | `google.com` |
-| `ping` | IPv4, IPv6 or hostname (port suffix ignored) | `1.1.1.1`, `example.com` |
+| `ping` | IPv4, IPv6 or hostname (port suffix ignored) | `1.1.1.1`, `amirvoid12.ir` |
 
 ---
 
