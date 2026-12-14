@@ -13,7 +13,11 @@ let package = Package(
             path: "native",
             exclude: ["Makefile", "examples", "src/win", "src/binding"],
             sources: ["src/core", "src/posix"],
-            publicHeadersPath: "include"
+            publicHeadersPath: "include",
+            // Apple hides the RFC 3542 IPv6 API (IPV6_RECVHOPLIMIT, IPV6_HOPLIMIT) unless this is defined.
+            // A #define inside socket.c is too late under SwiftPM, because the system headers are loaded
+            // as clang modules before the file is parsed, so it has to be a compiler flag.
+            cSettings: [.define("__APPLE_USE_RFC_3542", to: "1")]
         ),
         .target(name: "PingFluxKit", dependencies: ["CPingFlux"], path: "apple/Sources/PingFluxKit"),
     ]
