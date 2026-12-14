@@ -79,14 +79,14 @@ import { Pingflux, traceRoute, scanPorts } from "pingflux";
 const pf = new Pingflux();
 pf.watch({
   protocol: "https",
-  url: "amirvoid12.ir/health",
+  url: "amirvoid12.ir/projects",
   http: { expectStatus: [200], expectBody: "ok", timeout: 5000, minCertDays: 14 },
 });
 
-pf.stats("https", "amirvoid12.ir/health"); // uptime, p50 / p95 / p99, jitter
+pf.stats("https", "amirvoid12.ir/projects"); // uptime, p50 / p95 / p99, jitter
 pf.snapshot();                           // JSON view of every target
 pf.metrics();                            // Prometheus text for a /metrics endpoint
-await pf.waitFor("https", "amirvoid12.ir/health", "up");
+await pf.waitFor("https", "amirvoid12.ir/projects", "up");
 await pf.probeOnce({ protocol: "tcp", url: "amirvoid12.ir:443" });
 
 await traceRoute("1.1.1.1");
