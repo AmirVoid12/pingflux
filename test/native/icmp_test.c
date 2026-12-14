@@ -10,7 +10,7 @@
  */
 #include <stdio.h>
 #include <string.h>
-#include "../src/icmp.h"
+#include "icmp.h"
 
 static int checks = 0;
 static int failures = 0;

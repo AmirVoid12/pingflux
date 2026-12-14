@@ -10,7 +10,7 @@
  * relies on, and the build breaks.
  */
 #if !defined(__APPLE__)
-#define _POSIX_C_SOURCE 199309L
+#define _POSIX_C_SOURCE 200112L
 #endif
 
 #include <stdio.h>
@@ -22,6 +22,8 @@
 #include "icmp.h"
 
 #define RECV_BUF_SIZE 512
+/* Consecutive unexplained recv() failures tolerated before a probe is abandoned. */
+#define MAX_RECV_FAILURES 8
 
 static double now_ms(void) {
     struct timespec ts;
@@ -52,6 +54,7 @@ static void send_and_wait_one(int sock, int mode, const ping_params_t *p, int se
     unsigned char recv_buf[RECV_BUF_SIZE];
     double deadline = start + (double)p->timeout_ms;
     int expected_type = expected_echo_reply_type(p->ip_version);
+    int recv_failures = 0;
 
     while (1) {
         double remaining = deadline - now_ms();
@@ -59,13 +62,39 @@ static void send_and_wait_one(int sock, int mode, const ping_params_t *p, int se
             break;
         }
 
-        icmp_socket_set_timeout(sock, (int)remaining);
+        /* Rounded up: a timeout of 0 would mean "wait forever". */
+        icmp_socket_set_timeout(sock, (int)remaining + 1);
 
         int out_ttl = -1;
-        int received = icmp_socket_recv(sock, recv_buf, RECV_BUF_SIZE, &out_ttl, p->ip_version, mode);
+        char from[sizeof(out->from)] = "";
+        int received = icmp_socket_recv(sock, recv_buf, RECV_BUF_SIZE, &out_ttl, p->ip_version, mode,
+                                        from, sizeof(from));
         if (received < 0) {
-            break;
+            int recv_errno = errno;
+            int type = -1, code = -1;
+            if (recv_errno == EAGAIN || recv_errno == EWOULDBLOCK) {
+                break;
+            }
+            if (icmp_socket_recv_error(sock, p->ip_version, seq, &type, &code, out->from, sizeof(out->from)) != 0) {
+                /*
+                 * Nothing queued for this probe. A failure that keeps coming back (a dead socket, a
+                 * downed interface) would otherwise spin here until the deadline and then be reported
+                 * as a plain timeout, so give up after a few attempts and say what went wrong.
+                 */
+                if (++recv_failures >= MAX_RECV_FAILURES) {
+                    snprintf(out->error_reason, sizeof(out->error_reason), "ERR_RECV_FAILED:%d", recv_errno);
+                    return;
+                }
+                continue;
+            }
+            const char *queued = icmp_error_reason(p->ip_version, type, code);
+            out->icmp_type = type;
+            out->icmp_code = code;
+            out->latency_ms = now_ms() - start;
+            snprintf(out->error_reason, sizeof(out->error_reason), "%s", queued ? queued : "ERR_ICMP");
+            return;
         }
+        recv_failures = 0;
 
         icmp_reply_t reply;
         if (icmp_parse_reply(recv_buf, received, p->ip_version, mode, &reply) != 0) {
@@ -80,6 +109,7 @@ static void send_and_wait_one(int sock, int mode, const ping_params_t *p, int se
         int id_ok = (mode == ICMP_SOCKET_MODE_DGRAM) || (reply.id == p->id);
         if (reply.type == expected_type && id_ok && reply.seq == seq && reply.payload_ok) {
             out->ok = 1;
+            memcpy(out->from, from, sizeof(out->from));
             out->latency_ms = now_ms() - start;
             out->ttl = out_ttl;
             out->icmp_type = reply.type;
@@ -96,6 +126,9 @@ static void send_and_wait_one(int sock, int mode, const ping_params_t *p, int se
             }
 
             out->ok = 0;
+            memcpy(out->from, from, sizeof(out->from));
+            /* A router that answers is still a measurable round trip (this is what traceroute shows). */
+            out->latency_ms = now_ms() - start;
             out->ttl = out_ttl;
             out->icmp_type = reply.type;
             out->icmp_code = reply.code;
@@ -125,6 +158,9 @@ int platform_ping(const ping_params_t *p, probe_result_t *results, char *fatal, 
     }
     if (p->ttl > 0) {
         icmp_socket_set_ttl(sock, p->ip_version, p->ttl);
+        if (mode == ICMP_SOCKET_MODE_DGRAM) {
+            icmp_socket_enable_errors(sock, p->ip_version);
+        }
     }
 
     int count = p->count;

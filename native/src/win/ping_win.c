@@ -160,11 +160,13 @@ static void ping_once(HANDLE handle, const ping_params_t *p, int v6,
     if (v6) {
         ICMPV6_ECHO_REPLY *reply = (ICMPV6_ECHO_REPLY *)reply_buf;
         status = (unsigned long)reply->Status;
+        inet_ntop(AF_INET6, (void *)reply->Address.sin6_addr, out->from, sizeof(out->from));
         /* The IPv6 reply carries no hop limit, so ttl stays unknown (-1). */
     } else {
         ICMP_ECHO_REPLY *reply = (ICMP_ECHO_REPLY *)reply_buf;
         status = (unsigned long)reply->Status;
         out->ttl = (int)reply->Options.Ttl;
+        inet_ntop(AF_INET, (void *)&reply->Address, out->from, sizeof(out->from));
     }
 
     if (status == 0) {
@@ -179,10 +181,13 @@ static void ping_once(HANDLE handle, const ping_params_t *p, int v6,
 
     if (status == WIN_IPST_REQ_TIMED_OUT) {
         out->ttl = -1;
+        out->from[0] = '\0';
         snprintf(out->error_reason, sizeof(out->error_reason), "ERR_TIMEOUT");
         return;
     }
 
+    /* A router that answered (Time Exceeded, Unreachable) is still a measurable round trip. */
+    out->latency_ms = (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)freq.QuadPart;
     set_error_from_status(out, v6, status);
 }
 

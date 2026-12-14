@@ -30,6 +30,8 @@ typedef struct {
     int ttl;
     int icmp_type;
     int icmp_code;
+    /* Address that answered (target or router); empty when nothing answered. */
+    char from[46];
     char error_reason[PING_ERR_LEN];
 } probe_result_t;
 

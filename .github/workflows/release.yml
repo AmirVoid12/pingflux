@@ -56,7 +56,7 @@ jobs:
             exit 1
           fi
 
-          node scripts/release-notes.js "$VERSION" > /dev/null
+          node .github/release-notes.js "$VERSION" > /dev/null
 
           case "$VERSION" in
             *-*) PRERELEASE=true ;;
@@ -128,7 +128,7 @@ jobs:
 
       - name: Collect release assets
         run: |
-          node scripts/release-notes.js "$VERSION" > RELEASE_NOTES.md
+          node .github/release-notes.js "$VERSION" > RELEASE_NOTES.md
           mkdir -p assets
           cp "$TARBALL" assets/
           for dir in prebuilds/*/; do

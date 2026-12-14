@@ -47,6 +47,15 @@ int icmp_socket_set_ttl(int sock, int ip_version, int ttl);
  */
 int icmp_socket_bind_interface(int sock, int ip_version, const char *iface);
 int icmp_socket_send(int sock, int ip_version, const char *host, const unsigned char *packet, int packet_len);
-int icmp_socket_recv(int sock, unsigned char *buf, int buf_len, int *out_ttl, int ip_version, int mode);
+int icmp_socket_recv(int sock, unsigned char *buf, int buf_len, int *out_ttl, int ip_version, int mode,
+                     char *from_out, size_t from_len_out);
+
+/*
+ * Linux datagram ICMP sockets report Time Exceeded / Unreachable on the error queue instead of as
+ * data. Enable it, then read it with icmp_socket_recv_error(). Both are no-ops elsewhere.
+ */
+void icmp_socket_enable_errors(int sock, int ip_version);
+int icmp_socket_recv_error(int sock, int ip_version, int seq, int *type, int *code,
+                           char *from_out, size_t from_len_out);
 
 #endif

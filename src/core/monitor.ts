@@ -1,5 +1,15 @@
 import { PingfluxEmitter } from "./emitter";
-import { Target, ProbeResult, Protocol, ProbeStatus, PingfluxEvent, PingfluxOptions } from "../interfaces";
+import {
+  MonitorSnapshot,
+  PingfluxEvent,
+  PingfluxOptions,
+  ProbeResult,
+  ProbeStatus,
+  Protocol,
+  Target,
+  TargetSnapshot,
+  WaitForOptions,
+} from "../interfaces";
 import { httpProbe } from "../probes/http";
 import { tcpProbe } from "../probes/tcp";
 import { udpProbe } from "../probes/udp";
@@ -11,28 +21,40 @@ const DEFAULT_INTERVAL = 5000;
 const DEFAULT_THRESHOLD = 1000;
 const DEFAULT_RETRY = 1;
 const DEFAULT_RETRY_DELAY = 500;
+const DEFAULT_HISTORY_SIZE = 50;
+const DEFAULT_WAIT_TIMEOUT = 30_000;
 
-/** Runtime state of one watched target. */
 interface Watcher {
   target: Target;
   timer: NodeJS.Timeout | null;
-  /** A probe cycle is in flight; the next tick is skipped. */
   running: boolean;
-  /** Set by `stop()` so an in-flight probe never reports after the target was removed. */
   stopped: boolean;
-  /** Status of the previous completed probe, `null` before the first one. */
   lastStatus: ProbeStatus | null;
+  lastEvent: PingfluxEvent | null;
+  history: PingfluxEvent[];
+  checks: number;
+  successes: number;
+  failures: number;
+  lastChangedAt: number | null;
+}
+
+interface StatusWaiter {
+  key: string;
+  reject: (error: Error) => void;
+  cleanup: () => void;
 }
 
 export class Monitor {
   private emitter: PingfluxEmitter;
-  private watchers: Map<string, Watcher>;
+  private watchers = new Map<string, Watcher>();
+  private waiters = new Set<StatusWaiter>();
   private globalOptions: PingfluxOptions;
+  private historySize: number;
 
   constructor(emitter: PingfluxEmitter, options?: PingfluxOptions) {
     this.emitter = emitter;
-    this.watchers = new Map();
     this.globalOptions = options ?? {};
+    this.historySize = clampInteger(options?.historySize, DEFAULT_HISTORY_SIZE, 0, 10_000);
   }
 
   private key(protocol: Protocol, url: string): string {
@@ -43,7 +65,7 @@ export class Monitor {
     switch (target.protocol) {
       case "http":
       case "https":
-        return httpProbe(target.url, target.protocol);
+        return httpProbe(target.url, target.protocol, target.http);
       case "tcp":
         return tcpProbe(target.url);
       case "udp":
@@ -64,19 +86,30 @@ export class Monitor {
     }
   }
 
-  /**
-   * Run a probe, retrying on failure. Returns `null` when the watcher was stopped
-   * while the probe (or the wait between retries) was in progress.
-   */
-  private async runWithRetry(watcher: Watcher, retries: number, retryDelay: number): Promise<ProbeResult | null> {
+  private async probeWithRetry(
+    target: Target,
+    retries: number,
+    retryDelay: number,
+    cancelled: () => boolean = () => false,
+  ): Promise<ProbeResult | null> {
     let lastResult: ProbeResult | null = null;
     for (let i = 0; i <= retries; i++) {
-      const result = await this.runProbe(watcher.target);
-      if (watcher.stopped) return null;
+      // A probe that throws must become a failed result, never an unhandled rejection.
+      const result = await this.runProbe(target).catch(
+        (err: Error): ProbeResult => ({
+          ok: false,
+          latency: null,
+          error: err.message,
+          protocol: target.protocol,
+          target: target.url,
+          timestamp: Date.now(),
+        }),
+      );
+      if (cancelled()) return null;
       if (result.ok) return result;
       lastResult = result;
-      if (i < retries) await new Promise((r) => setTimeout(r, retryDelay));
-      if (watcher.stopped) return null;
+      if (i < retries) await delay(retryDelay);
+      if (cancelled()) return null;
     }
     return lastResult;
   }
@@ -87,21 +120,37 @@ export class Monitor {
     return "up";
   }
 
-  private handle(watcher: Watcher, result: ProbeResult, threshold: number): void {
-    const status = this.classify(result, threshold);
-    const event: PingfluxEvent = {
+  private toEvent(result: ProbeResult, threshold: number): PingfluxEvent {
+    return {
       target: result.target,
       protocol: result.protocol,
       latency: result.latency,
       error: result.error,
-      status,
+      status: this.classify(result, threshold),
       timestamp: result.timestamp,
+      ...(result.statusCode !== undefined && { statusCode: result.statusCode }),
+      ...(result.certDaysLeft !== undefined && { certDaysLeft: result.certDaysLeft }),
     };
+  }
 
+  private handle(watcher: Watcher, result: ProbeResult, threshold: number): void {
+    const event = this.toEvent(result, threshold);
     const previous = watcher.lastStatus;
-    watcher.lastStatus = status;
 
-    switch (status) {
+    watcher.lastStatus = event.status;
+    watcher.lastEvent = event;
+    watcher.checks++;
+    if (event.status === "up" || event.status === "slow") watcher.successes++;
+    else watcher.failures++;
+    if (previous !== null && previous !== event.status) watcher.lastChangedAt = event.timestamp;
+    if (this.historySize > 0) {
+      watcher.history.push(event);
+      if (watcher.history.length > this.historySize) {
+        watcher.history.splice(0, watcher.history.length - this.historySize);
+      }
+    }
+
+    switch (event.status) {
       case "probe_error":
         this.emitter.emitError(event);
         break;
@@ -115,51 +164,59 @@ export class Monitor {
         this.emitter.emitUp(event);
     }
 
-    // The very first probe has no previous state, so it never counts as a change.
-    if (previous !== null && previous !== status) {
+    if (previous !== null && previous !== event.status) {
       this.emitter.emitChange({ ...event, previous });
     }
   }
 
-  /**
-   * Start monitoring a target.
-   * Runs the appropriate probe immediately and then on every `interval` ms.
-   * If the same target (same protocol + url) is already being watched, this call is a no-op.
-   *
-   * @param target - The target to monitor.
-   * @returns `true` if monitoring started, `false` if the target was already being watched.
-   *
-   * @example
-   * const added = monitor.watch({ protocol: "https", url: "example.com" });
-   * console.log(added); // true
-   * const duplicate = monitor.watch({ protocol: "https", url: "example.com" });
-   * console.log(duplicate); // false
-   */
+  /** Run one probe without creating a watcher or emitting events. */
+  async probeOnce(target: Target): Promise<PingfluxEvent> {
+    const retry = clampInteger(target.retry ?? this.globalOptions.retry, DEFAULT_RETRY, 0, 100);
+    const retryDelay = clampInteger(
+      target.retryDelay ?? this.globalOptions.retryDelay,
+      DEFAULT_RETRY_DELAY,
+      0,
+      60_000,
+    );
+    const threshold = finiteNumber(target.threshold ?? this.globalOptions.threshold, DEFAULT_THRESHOLD);
+    const result = await this.probeWithRetry({ ...target }, retry, retryDelay);
+    if (result === null) throw new Error("Probe was cancelled");
+    return this.toEvent(result, threshold);
+  }
+
   watch(target: Target): boolean {
     const key = this.key(target.protocol, target.url);
     if (this.watchers.has(key)) return false;
 
-    const interval = target.interval ?? DEFAULT_INTERVAL;
-    const threshold = target.threshold ?? this.globalOptions.threshold ?? DEFAULT_THRESHOLD;
-    const retry = target.retry ?? this.globalOptions.retry ?? DEFAULT_RETRY;
-    const retryDelay = target.retryDelay ?? this.globalOptions.retryDelay ?? DEFAULT_RETRY_DELAY;
-
+    const interval = clampInteger(target.interval, DEFAULT_INTERVAL, 1, 2_147_483_647);
+    const threshold = finiteNumber(target.threshold ?? this.globalOptions.threshold, DEFAULT_THRESHOLD);
+    const retry = clampInteger(target.retry ?? this.globalOptions.retry, DEFAULT_RETRY, 0, 100);
+    const retryDelay = clampInteger(
+      target.retryDelay ?? this.globalOptions.retryDelay,
+      DEFAULT_RETRY_DELAY,
+      0,
+      60_000,
+    );
     const watcher: Watcher = {
       target: { ...target },
       timer: null,
       running: false,
       stopped: false,
       lastStatus: null,
+      lastEvent: null,
+      history: [],
+      checks: 0,
+      successes: 0,
+      failures: 0,
+      lastChangedAt: null,
     };
 
     const run = async () => {
       if (watcher.running || watcher.stopped) return;
       watcher.running = true;
       try {
-        const result = await this.runWithRetry(watcher, retry, retryDelay);
-        if (result !== null && !watcher.stopped) {
-          this.handle(watcher, result, threshold);
-        }
+        const result = await this.probeWithRetry(watcher.target, retry, retryDelay, () => watcher.stopped);
+        if (result !== null && !watcher.stopped) this.handle(watcher, result, threshold);
       } finally {
         watcher.running = false;
       }
@@ -171,56 +228,134 @@ export class Monitor {
     return true;
   }
 
-  /**
-   * Stop monitoring a specific target by its exact protocol and url.
-   * A probe that is already in flight is discarded: no event is emitted after `stop()` returns.
-   * If no matching target is found, the call is a no-op.
-   *
-   * @param protocol - The protocol of the target to stop.
-   * @param url - The url of the target to stop.
-   *
-   * @example
-   * monitor.stop("https", "example.com");
-   */
   stop(protocol: Protocol, url: string): void {
     const key = this.key(protocol, url);
     const watcher = this.watchers.get(key);
     if (watcher === undefined) return;
-
     watcher.stopped = true;
     if (watcher.timer !== null) clearInterval(watcher.timer);
     this.watchers.delete(key);
+    this.rejectWaiters(key, new Error(`Monitoring stopped for ${protocol}://${url}`));
   }
 
-  /**
-   * Stop all active monitors and clear all internal state.
-   *
-   * @example
-   * monitor.stopAll();
-   */
   stopAll(): void {
     for (const watcher of this.watchers.values()) {
       watcher.stopped = true;
       if (watcher.timer !== null) clearInterval(watcher.timer);
     }
     this.watchers.clear();
+    for (const waiter of [...this.waiters]) {
+      waiter.cleanup();
+      waiter.reject(new Error("Monitoring stopped"));
+    }
   }
 
-  /**
-   * List the targets that are currently being watched.
-   *
-   * @returns A copy of every active target, in the order they were added.
-   */
   list(): Target[] {
-    return Array.from(this.watchers.values(), (w) => ({ ...w.target }));
+    return Array.from(this.watchers.values(), (watcher) => ({ ...watcher.target }));
   }
 
-  /**
-   * Last known status of a watched target.
-   *
-   * @returns `null` if the target is not watched or its first probe has not finished yet.
-   */
   status(protocol: Protocol, url: string): ProbeStatus | null {
     return this.watchers.get(this.key(protocol, url))?.lastStatus ?? null;
   }
+
+  /** Return a defensive copy of recent results for an active target. */
+  history(protocol: Protocol, url: string, limit?: number): PingfluxEvent[] {
+    const events = this.watchers.get(this.key(protocol, url))?.history ?? [];
+    const count = clampInteger(limit, events.length, 0, events.length);
+    return events.slice(Math.max(0, events.length - count)).map((event) => ({ ...event }));
+  }
+
+  /** Capture a JSON-serializable view of all active watchers. */
+  snapshot(): MonitorSnapshot {
+    const byStatus: Record<ProbeStatus, number> = { up: 0, down: 0, slow: 0, probe_error: 0 };
+    const targets: TargetSnapshot[] = Array.from(this.watchers.values(), (watcher) => {
+      if (watcher.lastStatus !== null) byStatus[watcher.lastStatus]++;
+      return {
+        target: { ...watcher.target },
+        status: watcher.lastStatus,
+        last: watcher.lastEvent === null ? null : { ...watcher.lastEvent },
+        history: watcher.history.map((event) => ({ ...event })),
+        checks: watcher.checks,
+        successes: watcher.successes,
+        failures: watcher.failures,
+        lastChangedAt: watcher.lastChangedAt,
+      };
+    });
+    return { generatedAt: Date.now(), total: targets.length, byStatus, targets };
+  }
+
+  /** Wait until an active target reaches one of the requested statuses. */
+  waitFor(
+    protocol: Protocol,
+    url: string,
+    expected: ProbeStatus | readonly ProbeStatus[],
+    options: WaitForOptions = {},
+  ): Promise<PingfluxEvent> {
+    const key = this.key(protocol, url);
+    const watcher = this.watchers.get(key);
+    if (watcher === undefined) return Promise.reject(new Error(`Target is not being watched: ${protocol}://${url}`));
+    const statuses = new Set(Array.isArray(expected) ? expected : [expected]);
+    if (statuses.size === 0) return Promise.reject(new Error("At least one status is required"));
+    if (watcher.lastEvent !== null && statuses.has(watcher.lastEvent.status)) {
+      return Promise.resolve({ ...watcher.lastEvent });
+    }
+    if (options.signal?.aborted) return Promise.reject(abortError());
+
+    return new Promise((resolve, reject) => {
+      let timer: NodeJS.Timeout | null = null;
+      const listener = (event: PingfluxEvent) => {
+        if (event.protocol !== protocol || event.target !== url || !statuses.has(event.status)) return;
+        cleanup();
+        resolve({ ...event });
+      };
+      const onAbort = () => {
+        cleanup();
+        reject(abortError());
+      };
+      const cleanup = () => {
+        if (timer !== null) clearTimeout(timer);
+        for (const event of ["up", "down", "slow", "probe_error"] as const) this.emitter.off(event, listener);
+        options.signal?.removeEventListener("abort", onAbort);
+        this.waiters.delete(waiter);
+      };
+      const waiter: StatusWaiter = { key, reject, cleanup };
+      this.waiters.add(waiter);
+      for (const event of ["up", "down", "slow", "probe_error"] as const) this.emitter.on(event, listener);
+      options.signal?.addEventListener("abort", onAbort, { once: true });
+      const timeout = clampInteger(options.timeout, DEFAULT_WAIT_TIMEOUT, 0, 2_147_483_647);
+      if (timeout > 0) {
+        timer = setTimeout(() => {
+          cleanup();
+          reject(new Error(`Timed out waiting for ${protocol}://${url}`));
+        }, timeout);
+      }
+    });
+  }
+
+  private rejectWaiters(key: string, error: Error): void {
+    for (const waiter of [...this.waiters]) {
+      if (waiter.key !== key) continue;
+      waiter.cleanup();
+      waiter.reject(error);
+    }
+  }
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function finiteNumber(value: number | undefined, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function clampInteger(value: number | undefined, fallback: number, min: number, max: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.trunc(value)));
+}
+
+function abortError(): Error {
+  const error = new Error("The operation was aborted");
+  error.name = "AbortError";
+  return error;
 }

@@ -78,10 +78,17 @@ static void set_int_or_null(napi_env env, napi_value obj, const char *key, int v
 }
 
 static void complete_ping(napi_env env, napi_status status, void *data) {
-    (void)status;
     ping_task_t *task = (ping_task_t *)data;
     napi_value result;
     napi_create_object(env, &result);
+
+    /*
+     * The work can be cancelled before execute_ping() ran (environment teardown). Without this guard
+     * result_count would still be 0 and `results[result_count - 1]` below would read out of bounds.
+     */
+    if (task->fatal_error[0] == '\0' && (status != napi_ok || task->result_count < 1)) {
+        snprintf(task->fatal_error, sizeof(task->fatal_error), "ERR_CANCELLED");
+    }
 
     if (task->fatal_error[0] != '\0') {
         napi_value ok_val, latency_null, err_val;
@@ -89,6 +96,7 @@ static void complete_ping(napi_env env, napi_status status, void *data) {
         napi_set_named_property(env, result, "ok", ok_val);
         napi_get_null(env, &latency_null);
         napi_set_named_property(env, result, "latency", latency_null);
+        napi_set_named_property(env, result, "rtt", latency_null);
         set_int_or_null(env, result, "ttl", 0, 0);
         set_int_or_null(env, result, "hops", 0, 0);
         set_int_or_null(env, result, "icmpType", 0, 0);
@@ -122,6 +130,21 @@ static void complete_ping(napi_env env, napi_status status, void *data) {
         napi_set_named_property(env, result, "latency", latency_null);
     }
 
+    /*
+     * `rtt` is the round trip of whatever answered, including a router's Time Exceeded / Unreachable,
+     * which `latency` deliberately leaves out (it is null for every failed probe). A real round trip is
+     * never exactly zero, so 0 means "nothing answered".
+     */
+    if (last->latency_ms > 0.0) {
+        napi_value rtt_val;
+        napi_create_double(env, last->latency_ms, &rtt_val);
+        napi_set_named_property(env, result, "rtt", rtt_val);
+    } else {
+        napi_value rtt_null;
+        napi_get_null(env, &rtt_null);
+        napi_set_named_property(env, result, "rtt", rtt_null);
+    }
+
     set_int_or_null(env, result, "ttl", last->ttl, last->ttl >= 0);
     if (last->ttl >= 0) {
         int hops = estimate_initial_ttl(last->ttl) - last->ttl;
@@ -142,6 +165,14 @@ static void complete_ping(napi_env env, napi_status status, void *data) {
         napi_get_null(env, &null_val);
         napi_set_named_property(env, result, "errorReason", null_val);
     }
+
+    napi_value from_val;
+    if (last->from[0] != '\0') {
+        napi_create_string_utf8(env, last->from, NAPI_AUTO_LENGTH, &from_val);
+    } else {
+        napi_get_null(env, &from_val);
+    }
+    napi_set_named_property(env, result, "from", from_val);
 
     if (task->count > 1) {
         int sent = task->result_count;
@@ -213,44 +244,56 @@ static void complete_ping(napi_env env, napi_status status, void *data) {
 static napi_value ping_icmp(napi_env env, napi_callback_info info) {
     size_t argc = 8;
     napi_value args[8];
-    napi_get_cb_info(env, info, &argc, args, NULL, NULL);
+    if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc < 4) {
+        napi_throw_type_error(env, NULL, "pingIcmp(host, ipVersion, id, seq[, timeoutMs, count, ttl, iface]) needs at least 4 arguments");
+        return NULL;
+    }
 
     ping_task_t *task = (ping_task_t *)calloc(1, sizeof(ping_task_t));
+    if (task == NULL) {
+        napi_throw_error(env, NULL, "pingIcmp: out of memory");
+        return NULL;
+    }
 
-    size_t host_len;
-    napi_get_value_string_utf8(env, args[0], task->host, sizeof(task->host), &host_len);
-
-    int32_t ip_version_val;
-    napi_get_value_int32(env, args[1], &ip_version_val);
+    size_t host_len = 0;
+    int32_t ip_version_val = 0, id_val = 0, seq_val = 0;
+    if (napi_get_value_string_utf8(env, args[0], task->host, sizeof(task->host), &host_len) != napi_ok ||
+        napi_get_value_int32(env, args[1], &ip_version_val) != napi_ok ||
+        napi_get_value_int32(env, args[2], &id_val) != napi_ok ||
+        napi_get_value_int32(env, args[3], &seq_val) != napi_ok) {
+        free(task);
+        napi_throw_type_error(env, NULL, "pingIcmp: host must be a string, ipVersion / id / seq must be numbers");
+        return NULL;
+    }
     task->ip_version = (ip_version_val == IP_VERSION_6) ? IP_VERSION_6 : IP_VERSION_4;
-
-    int32_t id_val, seq_val;
-    napi_get_value_int32(env, args[2], &id_val);
-    napi_get_value_int32(env, args[3], &seq_val);
     task->id = id_val & 0xffff;
     task->seq_start = seq_val & 0xffff;
 
+    /* The remaining arguments are optional: anything that is not a number keeps its default. */
     task->timeout_ms = DEFAULT_TIMEOUT_MS;
     if (argc >= 5) {
         int32_t timeout_val;
-        napi_get_value_int32(env, args[4], &timeout_val);
-        task->timeout_ms = timeout_val;
+        if (napi_get_value_int32(env, args[4], &timeout_val) == napi_ok) {
+            task->timeout_ms = timeout_val;
+        }
     }
 
     task->count = DEFAULT_COUNT;
     if (argc >= 6) {
         int32_t count_val;
-        napi_get_value_int32(env, args[5], &count_val);
-        if (count_val < 1) count_val = 1;
-        if (count_val > MAX_COUNT) count_val = MAX_COUNT;
-        task->count = count_val;
+        if (napi_get_value_int32(env, args[5], &count_val) == napi_ok) {
+            if (count_val < 1) count_val = 1;
+            if (count_val > MAX_COUNT) count_val = MAX_COUNT;
+            task->count = count_val;
+        }
     }
 
     task->ttl = 0;
     if (argc >= 7) {
         int32_t ttl_val;
-        napi_get_value_int32(env, args[6], &ttl_val);
-        task->ttl = ttl_val;
+        if (napi_get_value_int32(env, args[6], &ttl_val) == napi_ok) {
+            task->ttl = ttl_val;
+        }
     }
 
     task->iface[0] = '\0';
@@ -263,13 +306,27 @@ static napi_value ping_icmp(napi_env env, napi_callback_info info) {
     }
 
     napi_value promise;
-    napi_create_promise(env, &task->deferred, &promise);
+    if (napi_create_promise(env, &task->deferred, &promise) != napi_ok) {
+        free(task);
+        napi_throw_error(env, NULL, "pingIcmp: could not create a promise");
+        return NULL;
+    }
 
     napi_value resource_name;
     napi_create_string_utf8(env, "pingflux_icmp_ping", NAPI_AUTO_LENGTH, &resource_name);
 
-    napi_create_async_work(env, NULL, resource_name, execute_ping, complete_ping, task, &task->work);
-    napi_queue_async_work(env, task->work);
+    int created = napi_create_async_work(env, NULL, resource_name, execute_ping, complete_ping, task, &task->work) == napi_ok;
+    if (!created || napi_queue_async_work(env, task->work) != napi_ok) {
+        /* Nothing was queued, so complete_ping() will never run: release the work and settle the promise here. */
+        if (created) {
+            napi_delete_async_work(env, task->work);
+        }
+        napi_value message, error;
+        napi_create_string_utf8(env, "pingIcmp: could not schedule the probe", NAPI_AUTO_LENGTH, &message);
+        napi_create_error(env, NULL, message, &error);
+        napi_reject_deferred(env, task->deferred, error);
+        free(task);
+    }
 
     return promise;
 }

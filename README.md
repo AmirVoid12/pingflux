@@ -71,6 +71,74 @@ pf.on("probe_error", (e) => console.error(`err ${e.target}: ${e.error}`));
 
 ---
 
+## more tools
+
+```typescript
+import { Pingflux, traceRoute, scanPorts } from "pingflux";
+
+const pf = new Pingflux();
+pf.watch({
+  protocol: "https",
+  url: "example.com/health",
+  http: { expectStatus: [200], expectBody: "ok", timeout: 5000, minCertDays: 14 },
+});
+
+pf.stats("https", "example.com/health"); // uptime, p50 / p95 / p99, jitter
+pf.snapshot();                           // JSON view of every target
+pf.metrics();                            // Prometheus text for a /metrics endpoint
+await pf.waitFor("https", "example.com/health", "up");
+await pf.probeOnce({ protocol: "tcp", url: "example.com:443" });
+
+await traceRoute("1.1.1.1");
+await scanPorts("127.0.0.1", "22,80,8000-8010"); // only scan hosts you may test
+```
+
+CLI:
+
+```bash
+npx pingflux 1.1.1.1                       # same as: pingflux ping 1.1.1.1
+npx pingflux ping example.com -c 10 -i 500 # 10 packets, 500 ms apart
+npx pingflux trace 1.1.1.1
+npx pingflux scan 127.0.0.1 1-1024 --all
+npx pingflux http https://example.com
+```
+
+Every command takes `--json` for scripts and `--no-color` (or `NO_COLOR`). Exit code 0 means success, 1 an unreachable target, 2 a usage error. `pingflux help <command>` lists the options. See the [CLI page](https://github.com/AmirVoid12/pingflux/wiki/CLI) in the wiki.
+
+## C library and iOS / macOS
+
+The ICMP code also works without Node.js. The API is `platform_ping()` in `native/include/platform.h`.
+
+```bash
+cd native && make          # Linux, macOS (MinGW on Windows): build/libpingflux.a and build/ping
+cd native && make ios      # arm64 static library, needs Xcode
+```
+
+For iOS 14+ and macOS 11+, add this repository as a Swift package and use `PingFluxKit`:
+
+```swift
+let replies = try await PingFlux.ping("example.com", count: 4)
+let viaWifi = try await PingFlux.ping("1.1.1.1", ttl: 64, interface: "en0")
+```
+
+`PingFluxKit` takes host names and IP addresses and returns one `PingReply` per packet. Pinging devices on the local network needs `NSLocalNetworkUsageDescription` in the app's Info.plist.
+
+---
+
+## node on iOS
+
+The addon also builds for [nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile), which runs Node.js inside an iOS app, so `require("pingflux")` works there as on Linux, macOS and Windows. No Swift code is needed on top of it.
+
+With [nodejs-mobile-react-native](https://github.com/nodejs-mobile/nodejs-mobile-react-native), install pingflux inside `nodejs-assets/nodejs-project/`. The plugin finds the `binding.gyp` and compiles the addon while the app is built (needs a Mac with Xcode). To build it by hand:
+
+```bash
+npx prebuild-for-nodejs-mobile@18.17.7 ios-arm64
+```
+
+iOS eventually suspends an app that went to the background, and the Node.js thread is suspended with it, so monitors pause until the app runs again. iOS support is new and has not been tested on a device; CI builds the addon for the device and the simulator.
+
+---
+
 ## documentation
 
 full documentation lives in the **[wiki](https://github.com/AmirVoid12/pingflux/wiki)**:
@@ -83,6 +151,9 @@ full documentation lives in the **[wiki](https://github.com/AmirVoid12/pingflux/
 | [Platform Support](https://github.com/AmirVoid12/pingflux/wiki/Platform-Support) | what works where: Linux, macOS, Windows |
 | [ICMP Ping](https://github.com/AmirVoid12/pingflux/wiki/ICMP-Ping) | how the native addon works, permissions, errors |
 | [Ping API](https://github.com/AmirVoid12/pingflux/wiki/Ping-API) | the standalone `ping()` function: stats, ttl, hops |
+| [Monitoring API](https://github.com/AmirVoid12/pingflux/wiki/Monitoring-API) | `probeOnce`, `history`, `snapshot`, `waitFor`, `stats`, Prometheus |
+| [CLI](https://github.com/AmirVoid12/pingflux/wiki/CLI) | the `pingflux` command: ping, trace, scan, http |
+| [Apple Platforms](https://github.com/AmirVoid12/pingflux/wiki/Apple-Platforms) | macOS, iOS with nodejs-mobile, the Swift package |
 | [Native Addon](https://github.com/AmirVoid12/pingflux/wiki/Native-Addon) | build, prebuilds, source layout |
 | [Testing](https://github.com/AmirVoid12/pingflux/wiki/Testing) | test suites, CI matrix, how to verify a platform |
 | [Troubleshooting](https://github.com/AmirVoid12/pingflux/wiki/Troubleshooting) | common problems and fixes |

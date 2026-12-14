@@ -1,6 +1,7 @@
 import * as net from "net";
 import { ProbeResult } from "../interfaces";
 import { startTimer } from "../utils/timer";
+import { parseHostPort } from "../utils/hostport";
 
 /**
  * Probe a host via TCP connection attempt.
@@ -15,10 +16,9 @@ import { startTimer } from "../utils/timer";
  */
 export function tcpProbe(url: string): Promise<ProbeResult> {
   return new Promise((resolve) => {
-    const [host, portStr] = url.split(":");
-    const port = parseInt(portStr, 10);
+    const parsed = parseHostPort(url);
 
-    if (!host || isNaN(port)) {
+    if (!parsed) {
       resolve({
         ok: false,
         latency: null,
@@ -30,6 +30,7 @@ export function tcpProbe(url: string): Promise<ProbeResult> {
       return;
     }
 
+    const { host, port } = parsed;
     const stop = startTimer();
     const socket = new net.Socket();
     let resolved = false;

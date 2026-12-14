@@ -5,6 +5,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- `probeOnce()`, `history()`, `snapshot()`, `waitFor()`, `stats()` and `metrics()`.
+- HTTP options per target, status code and certificate expiry in events.
+- `traceRoute()`, `scanPorts()` and the `pingflux` command line tool.
+- `from` (responding address) in ping reports.
+- iOS build of the addon for nodejs-mobile.
+- Standalone C library (`native/Makefile`) and the `PingFluxKit` Swift package for iOS and macOS.
+- `PingFlux.ping()` in Swift takes host names (IPv4 first) and the `ttl` and `interface` options; replies carry `sequence` and `ttl`.
+- CLI: `-c5` as well as `-c 5`, and a "missing target" message that shows the usage of the command.
+
+### Changed
+- Native sources are split into `include/` and `src/{binding,core,posix,win}/`.
+- HTTP probes open a new connection every time.
+- `scan` reports an unknown host like `ping` does (`DNS lookup failed: ENOTFOUND`).
+- The iOS job in CI now checks that the addon it built really is an iOS (or iOS simulator) binary.
+
+### Fixed
+- An out-of-range port in a `tcp` / `udp` target no longer crashes the process.
+- `tcp` / `udp` accept `[ipv6]:port`.
+- A ping could block forever when under 1 ms of its timeout remained.
+- IPv6 link-local addresses with a zone (`%en0`) can be pinged on Linux and macOS.
+- IPv6 replies were read through an unaligned control-message buffer, which is undefined behaviour and can fault on strict ARM targets.
+- A probe that could not be scheduled leaked its N-API async work.
+- `Package.swift` excluded a directory that no longer exists.
+
 ## [2.2.0] - 2026-12-03
 
 ### Added

@@ -97,10 +97,44 @@ jobs:
           npm pack --dry-run --json > pack.json
           node -e '
             const files = JSON.parse(require("fs").readFileSync("pack.json", "utf8"))[0].files.map((f) => f.path);
-            const need = ["dist/index.js", "dist/index.d.ts", "binding.gyp", "native/src/addon.c", "native/src/ping_posix.c", "native/src/ping_win.c", "native/src/platform.h", "native/src/icmp.c", "native/src/socket.c"];
+            const need = ["dist/index.js", "dist/index.d.ts", "binding.gyp", "native/src/binding/addon.c", "native/src/posix/ping_posix.c", "native/src/win/ping_win.c", "native/include/platform.h", "native/src/core/icmp.c", "native/src/posix/socket.c", "dist/cli.js"];
             const missing = need.filter((f) => !files.includes(f));
             if (missing.length) { console.error("missing from package:", missing); process.exit(1); }
-            const leaked = files.filter((f) => f.startsWith("native/test/") || f.startsWith("test/") || f.startsWith("src/"));
+            const leaked = files.filter((f) => f.startsWith("test/") || f.startsWith("src/"));
             if (leaked.length) { console.error("should not be published:", leaked); process.exit(1); }
             console.log("package ok,", files.length, "files");
           '
+
+  apple:
+    name: Swift package (macOS and iOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build
+      - run: xcodebuild -scheme PingFluxKit -destination 'generic/platform=iOS' build
+      - run: make -C native && make -C native ios
+
+      # The Node addon for iOS (nodejs-mobile), same C sources as macOS.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+      - run: npm install --ignore-scripts
+      # prebuild-for-nodejs-mobile moves the result into prebuilds/<target>/pingflux_icmp.node/pingflux_icmp
+      # (on iOS the .node is a folder, which nodejs-mobile turns into a framework). The package's install
+      # script is `node-gyp-build || node-gyp rebuild`, so a failed mobile build could fall back to a
+      # build for the runner itself. The platform check below catches that: it must be an iOS binary.
+      - name: Build the iOS addon
+        run: |
+          for target in ios-arm64 ios-arm64-simulator; do
+            rm -rf build
+            npx --yes prebuild-for-nodejs-mobile@18.17.7 "$target" --verbose
+            binary="$(find "prebuilds/$target" -type f | head -n 1)"
+            test -n "$binary" || { echo "::error::no binary produced for $target"; exit 1; }
+            file "$binary"
+            case "$target" in
+              *-simulator) expected=IOSSIMULATOR ;;
+              *)           expected=IOS ;;
+            esac
+            vtool -show-build "$binary" | tee /dev/stderr | grep -Eq "platform $expected\$" \
+              || { echo "::error::$binary is not built for $expected"; exit 1; }
+          done

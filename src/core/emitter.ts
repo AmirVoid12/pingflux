@@ -4,6 +4,8 @@ import { PingfluxEvent } from "../interfaces";
 export class PingfluxEmitter extends EventEmitter {
   constructor() {
     super();
+    // Every pending waitFor() adds listeners; that is not a leak.
+    this.setMaxListeners(0);
     this.on("error", () => {});
   }
 

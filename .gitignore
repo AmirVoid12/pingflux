@@ -5,3 +5,7 @@ prebuilds/
 *.zip
 .env
 package-lock.json
+
+# local only
+scripts/
+tests/

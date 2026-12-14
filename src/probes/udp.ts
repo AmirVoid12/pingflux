@@ -1,6 +1,8 @@
 import * as dgram from "dgram";
+import * as net from "net";
 import { ProbeResult } from "../interfaces";
 import { startTimer } from "../utils/timer";
+import { parseHostPort } from "../utils/hostport";
 
 /**
  * Probe a host via UDP by sending a small packet and waiting for any response.
@@ -20,10 +22,9 @@ import { startTimer } from "../utils/timer";
  */
 export function udpProbe(url: string): Promise<ProbeResult> {
   return new Promise((resolve) => {
-    const [host, portStr] = url.split(":");
-    const port = parseInt(portStr, 10);
+    const parsed = parseHostPort(url);
 
-    if (!host || isNaN(port)) {
+    if (!parsed) {
       resolve({
         ok: false,
         latency: null,
@@ -35,7 +36,8 @@ export function udpProbe(url: string): Promise<ProbeResult> {
       return;
     }
 
-    const client = dgram.createSocket("udp4");
+    const { host, port } = parsed;
+    const client = dgram.createSocket(net.isIPv6(host) ? "udp6" : "udp4");
     const stop = startTimer();
     const message = Buffer.from("ping");
     let resolved = false;

@@ -4,20 +4,23 @@
   "description": "A lightweight, event-driven network diagnostics and observability SDK for Node.js",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "bin": {
+    "pingflux": "dist/cli.js"
+  },
   "scripts": {
     "install": "node-gyp-build || node-gyp rebuild",
     "build": "tsc",
     "pretest": "npm run build",
-    "test": "npm run test:native && node --test",
-    "test:native": "node scripts/native-tests.js",
-    "smoke": "node scripts/icmp-smoke.js",
-    "release-notes": "node scripts/release-notes.js",
+    "test": "node --test",
     "prebuilds": "prebuildify --napi --strip",
     "prepublishOnly": "npm run build"
   },
   "files": [
     "dist",
     "native/src",
+    "native/include",
+    "native/examples",
+    "native/Makefile",
     "binding.gyp",
     "prebuilds"
   ],
@@ -47,7 +50,8 @@
   "os": [
     "linux",
     "darwin",
-    "win32"
+    "win32",
+    "ios"
   ],
   "cpu": [
     "x64",

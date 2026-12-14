@@ -3,17 +3,24 @@ import * as path from "path";
 
 /**
  * Shape of the object resolved by the native `pingIcmp` addon.
- * Mirrors what `complete_ping()` builds in `native/src/addon.c`.
+ * Mirrors what `complete_ping()` builds in `native/src/binding/addon.c`.
  */
 export interface NativePingResult {
   ok: boolean;
   latency: number | null;
+  /**
+   * Round trip of whatever answered the last packet, in ms. Unlike `latency` it is also set when a
+   * router replied with Time Exceeded / Unreachable, which is what a traceroute displays per hop.
+   */
+  rtt: number | null;
   ttl: number | null;
   hops: number | null;
   icmpType: number | null;
   icmpCode: number | null;
   error?: string;
   errorReason: string | null;
+  /** Address that answered (the target or a router). */
+  from?: string | null;
   stats: {
     sent: number;
     received: number;
@@ -54,10 +61,10 @@ export interface RawPingOptions {
 }
 
 /**
- * Platforms that ship an ICMP backend: Linux and macOS (`darwin`) share native/src/ping_posix.c,
- * Windows uses native/src/ping_win.c.
+ * Platforms that ship an ICMP backend: Linux and macOS (`darwin`) share native/src/posix/ping_posix.c,
+ * Windows uses native/src/win/ping_win.c. `ios` is nodejs-mobile, which builds the POSIX backend.
  */
-const SUPPORTED_PLATFORMS: string[] = ["linux", "darwin", "win32"];
+const SUPPORTED_PLATFORMS: string[] = ["linux", "darwin", "win32", "ios"];
 
 let addon: NativeAddon | null = null;
 let addonLoadError: string | null = null;
@@ -72,7 +79,7 @@ function loadAddon(): NativeAddon {
   if (addonLoadError) throw new Error(addonLoadError);
 
   if (!SUPPORTED_PLATFORMS.includes(os.platform())) {
-    addonLoadError = `ping (ICMP) is supported on Linux, macOS and Windows only (detected: ${os.platform()})`;
+    addonLoadError = `ping (ICMP) is supported on Linux, macOS, Windows and iOS (nodejs-mobile) only (detected: ${os.platform()})`;
     throw new Error(addonLoadError);
   }
 
@@ -135,7 +142,7 @@ const ERRNO_HINTS: Record<string, string> = {
 export function humanizeError(code: string | undefined, platform: NodeJS.Platform = os.platform()): string | undefined {
   if (!code) return code;
 
-  const send = /^ERR_SEND_FAILED:(\d+)$/.exec(code);
+  const send = /^ERR_(?:SEND|RECV)_FAILED:(\d+)$/.exec(code);
   if (send) {
     // On Windows the number is a Win32 error code, not a POSIX errno: it must not be named from the errno table.
     if (platform === "win32") return code;
@@ -232,6 +239,7 @@ export async function rawPing(
   const fail = (error: string): PingResult => ({
     ok: false,
     latency: null,
+    rtt: null,
     ttl: null,
     hops: null,
     icmpType: null,

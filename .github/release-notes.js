@@ -4,8 +4,8 @@
 /*
  * Prints the CHANGELOG.md section of one version, for use as GitHub Release notes.
  *
- *   node scripts/release-notes.js 2.1.0          # accepts "v2.1.0" too
- *   node scripts/release-notes.js 2.1.0 > notes.md
+ *   node .github/release-notes.js 2.1.0          # accepts "v2.1.0" too
+ *   node .github/release-notes.js 2.1.0 > notes.md
  *
  * Exits with 1 when the version has no section or the section is empty, so the
  * release workflow fails before publishing anything with missing notes.

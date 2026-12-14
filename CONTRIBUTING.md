@@ -20,7 +20,6 @@ npm test                    # builds the TypeScript, then runs the node:test sui
 |---|---|
 | `npm run build` | compile `src/` to `dist/` |
 | `npm test` | build, then run everything in `test/` |
-| `npm run smoke` | manual ICMP check of the native addon against the real network |
 | `npm run prebuilds` | build prebuilt binaries for the current OS/arch |
 
 ## Branching model
@@ -109,16 +108,17 @@ run on it) or run the **Prebuilds** workflow by hand from the Actions tab.
 ## Native code layout
 
 ```
-native/src/
-  addon.c        N-API glue, result objects, statistics     (all platforms)
-  platform.h     the platform_ping() contract               (all platforms)
-  ping_posix.c   Linux backend  ─┐ uses socket.c + icmp.c   (SOCK_DGRAM / SOCK_RAW)
-  ping_win.c     Windows backend   uses iphlpapi            (IcmpSendEcho / Icmp6SendEcho2)
+native/
+  include/        platform.h, icmp.h, socket.h
+  src/binding/    addon.c       N-API glue, result objects, statistics   (all platforms)
+  src/core/       icmp.c        packet building and reply parsing        (no OS calls)
+  src/posix/      ping_posix.c, socket.c   Linux and macOS backend
+  src/win/        ping_win.c    Windows backend (iphlpapi)
 ```
 
-To support another OS, add one `ping_<os>.c` that implements `platform_ping()` from `platform.h`,
+To support another OS, add one `native/src/<os>/ping_<os>.c` that implements `platform_ping()` from `platform.h`,
 list it under the matching `OS==` condition in `binding.gyp`, and allow the platform in
-`src/utils/probes/ping.ts` and the `os` field of `package.json`. `addon.c` should not need changes.
+`src/utils/probes/ping.ts` and the `os` field of `package.json`. `binding/addon.c` should not need changes.
 
 Error strings (`ERR_TIMEOUT`, `ERR_HOST_UNREACHABLE`, `ERR6_*`, ...) must be identical across backends,
 the JavaScript side treats them as a stable contract.
