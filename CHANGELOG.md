@@ -19,7 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Native sources are split into `include/` and `src/{binding,core,posix,win}/`.
 - HTTP probes open a new connection every time.
 - `scan` reports an unknown host like `ping` does (`DNS lookup failed: ENOTFOUND`).
-- The iOS job in CI now checks that the addon it built really is an iOS (or iOS simulator) binary.
+- The iOS job in CI now checks that the device addon it built really is an iOS binary (the simulator one only warns).
 
 ### Fixed
 - An out-of-range port in a `tcp` / `udp` target no longer crashes the process.
