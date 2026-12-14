@@ -65,15 +65,15 @@ fix(monitor): discard in-flight probes after stop()
 ## Cutting a release
 
 ```bash
-git checkout -b release/2.2.0 main
+git checkout -b release/2.3.0 main
 # bump "version" in package.json, move the [Unreleased] entries in CHANGELOG.md under the new version
 npm test
-git commit -am "chore: release 2.2.0"
+git commit -am "chore: release 2.3.0"
 
 git checkout main
-git merge --no-ff release/2.2.0 -m "Merge branch 'release/2.2.0'"
-git tag -a v2.2.0 -m "v2.2.0"
-git branch -d release/2.2.0
+git merge --no-ff release/2.3.0 -m "Merge branch 'release/2.3.0'"
+git tag -a v2.3.0 -m "v2.3.0"
+git branch -d release/2.3.0
 
 git push origin main --follow-tags
 ```
@@ -83,13 +83,13 @@ Pushing the tag starts the **Release** workflow (`.github/workflows/release.yml`
 1. **verify** fails the run unless the tag matches `package.json`, the tagged commit is on `main`, and
    `CHANGELOG.md` has a section for the version.
 2. **ci** runs the whole Linux + Windows test matrix, **prebuilds** builds the native addon for
-   linux-x64, linux-arm64 and win32-x64.
+   linux-x64, linux-arm64, win32-x64, darwin-arm64 and darwin-x64.
 3. **publish** packs the npm tarball with those prebuilds, publishes it to npm with provenance, and
    creates the GitHub Release. The release notes are the version's section of `CHANGELOG.md`
-   (preview them with `npm run release-notes -- 2.2.0`). Attached: the `.tgz`, one
+   (preview them with `node .github/release-notes.js 2.3.0`). Attached: the `.tgz`, one
    `pingflux-<version>-prebuild-<platform>.tar.gz` per platform, and `SHA256SUMS.txt`.
 
-A tag with a suffix (`v2.2.0-rc.1`) is published to npm under the `next` dist-tag and marked as a
+A tag with a suffix (`v2.3.0-rc.1`) is published to npm under the `next` dist-tag and marked as a
 pre-release on GitHub. Re-running a failed release is safe: versions already on npm are skipped and an
 existing GitHub Release is updated.
 
