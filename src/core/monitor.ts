@@ -29,6 +29,8 @@ interface Watcher {
   timer: NodeJS.Timeout | null;
   running: boolean;
   stopped: boolean;
+  /** Aborted on stop, so a pending retry delay does not keep the process alive. */
+  abort: AbortController;
   lastStatus: ProbeStatus | null;
   lastEvent: PingfluxEvent | null;
   history: PingfluxEvent[];
@@ -90,7 +92,7 @@ export class Monitor {
     target: Target,
     retries: number,
     retryDelay: number,
-    cancelled: () => boolean = () => false,
+    signal?: AbortSignal,
   ): Promise<ProbeResult | null> {
     let lastResult: ProbeResult | null = null;
     for (let i = 0; i <= retries; i++) {
@@ -105,11 +107,11 @@ export class Monitor {
           timestamp: Date.now(),
         }),
       );
-      if (cancelled()) return null;
+      if (signal?.aborted) return null;
       if (result.ok) return result;
       lastResult = result;
-      if (i < retries) await delay(retryDelay);
-      if (cancelled()) return null;
+      if (i < retries) await delay(retryDelay, signal);
+      if (signal?.aborted) return null;
     }
     return lastResult;
   }
@@ -202,6 +204,7 @@ export class Monitor {
       timer: null,
       running: false,
       stopped: false,
+      abort: new AbortController(),
       lastStatus: null,
       lastEvent: null,
       history: [],
@@ -215,7 +218,7 @@ export class Monitor {
       if (watcher.running || watcher.stopped) return;
       watcher.running = true;
       try {
-        const result = await this.probeWithRetry(watcher.target, retry, retryDelay, () => watcher.stopped);
+        const result = await this.probeWithRetry(watcher.target, retry, retryDelay, watcher.abort.signal);
         if (result !== null && !watcher.stopped) this.handle(watcher, result, threshold);
       } finally {
         watcher.running = false;
@@ -233,6 +236,7 @@ export class Monitor {
     const watcher = this.watchers.get(key);
     if (watcher === undefined) return;
     watcher.stopped = true;
+    watcher.abort.abort();
     if (watcher.timer !== null) clearInterval(watcher.timer);
     this.watchers.delete(key);
     this.rejectWaiters(key, new Error(`Monitoring stopped for ${protocol}://${url}`));
@@ -241,6 +245,7 @@ export class Monitor {
   stopAll(): void {
     for (const watcher of this.watchers.values()) {
       watcher.stopped = true;
+      watcher.abort.abort();
       if (watcher.timer !== null) clearInterval(watcher.timer);
     }
     this.watchers.clear();
@@ -341,8 +346,16 @@ export class Monitor {
   }
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done);
+  });
 }
 
 function finiteNumber(value: number | undefined, fallback: number): number {

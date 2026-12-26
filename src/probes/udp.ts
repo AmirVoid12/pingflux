@@ -1,4 +1,5 @@
 import * as dgram from "dgram";
+import * as dns from "dns";
 import * as net from "net";
 import { ProbeResult } from "../interfaces";
 import { startTimer } from "../utils/timer";
@@ -37,72 +38,47 @@ export function udpProbe(url: string): Promise<ProbeResult> {
     }
 
     const { host, port } = parsed;
-    const client = dgram.createSocket(net.isIPv6(host) ? "udp6" : "udp4");
     const stop = startTimer();
     const message = Buffer.from("ping");
     let resolved = false;
+    let client: dgram.Socket | undefined;
 
-    const timeout = setTimeout(() => {
-      if (!resolved) {
-        resolved = true;
-        client.close();
-        resolve({
-          ok: false,
-          latency: null,
-          error: "UDP timeout — no response received",
-          protocol: "udp",
-          target: url,
-          timestamp: Date.now(),
-        });
-      }
-    }, 5000);
+    const done = (error?: string) => {
+      if (resolved) return;
+      resolved = true;
+      clearTimeout(timeout);
+      client?.close();
+      resolve({
+        ok: error === undefined,
+        latency: error === undefined ? stop() : null,
+        ...(error !== undefined && { error }),
+        protocol: "udp",
+        target: url,
+        timestamp: Date.now(),
+      });
+    };
 
-    client.on("message", () => {
-      if (!resolved) {
-        const latency = stop();
-        resolved = true;
-        clearTimeout(timeout);
-        client.close();
-        resolve({
-          ok: true,
-          latency,
-          protocol: "udp",
-          target: url,
-          timestamp: Date.now(),
-        });
-      }
-    });
+    const timeout = setTimeout(() => done("UDP timeout — no response received"), 5000);
 
-    client.on("error", (err) => {
-      if (!resolved) {
-        resolved = true;
-        clearTimeout(timeout);
-        client.close();
-        resolve({
-          ok: false,
-          latency: null,
-          error: err.message,
-          protocol: "udp",
-          target: url,
-          timestamp: Date.now(),
-        });
-      }
-    });
+    const send = (address: string, family: number) => {
+      if (resolved) return;
+      client = dgram.createSocket(family === 6 ? "udp6" : "udp4");
+      client.on("message", () => done());
+      client.on("error", (err) => done(err.message));
+      client.send(message, 0, message.length, port, address, (err) => {
+        if (err) done(err.message);
+      });
+    };
 
-    client.send(message, 0, message.length, port, host, (err) => {
-      if (err && !resolved) {
-        resolved = true;
-        clearTimeout(timeout);
-        client.close();
-        resolve({
-          ok: false,
-          latency: null,
-          error: err.message,
-          protocol: "udp",
-          target: url,
-          timestamp: Date.now(),
-        });
-      }
-    });
+    // IPv4 first, IPv6 for names that have no A record, the same order the ping probe uses.
+    const literal = net.isIP(host);
+    if (literal) {
+      send(host, literal);
+    } else {
+      dns.lookup(host, { family: 4 }, (err4, v4) => {
+        if (!err4) return send(v4, 4);
+        dns.lookup(host, { family: 6 }, (err6, v6) => (err6 ? done(err4.message) : send(v6, 6)));
+      });
+    }
   });
 }

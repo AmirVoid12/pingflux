@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+
+- `stop()` / `stopAll()` no longer keep the process alive until a pending retry delay ends.
+- UDP probes reach host names that only have an IPv6 address.
+- `pingflux http HTTP://…` (upper-case scheme) is probed over HTTP, not HTTPS.
+
 ## [2.3.0] - 2026-12-14
 
 ### Added

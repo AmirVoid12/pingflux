@@ -305,7 +305,7 @@ async function runScan(host: string, ports: string, p: Parsed): Promise<number> 
 // ─── http ────────────────────────────────────────────────────────────────────────────────────────
 
 async function runHttp(url: string, p: Parsed): Promise<number> {
-  const protocol = url.startsWith("http://") ? "http" : "https";
+  const protocol = /^http:\/\//i.test(url) ? "http" : "https";
   const r = await httpProbe(url, protocol, { timeout: num(p, "timeout") });
   if (flag(p, "json")) {
     const { headers, ...rest } = r;
