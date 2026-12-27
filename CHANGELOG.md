@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-27
+
 ### Fixed
 
 - `stop()` / `stopAll()` no longer keep the process alive until a pending retry delay ends.
@@ -114,7 +116,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 Initial releases: HTTP, HTTPS, TCP, UDP, DNS and ICMP probes with an event-driven monitor.
 
-[Unreleased]: https://github.com/AmirVoid12/pingflux/compare/v2.3.0...main
+[Unreleased]: https://github.com/AmirVoid12/pingflux/compare/v2.3.1...main
+[2.3.1]: https://github.com/AmirVoid12/pingflux/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/AmirVoid12/pingflux/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/AmirVoid12/pingflux/compare/v2.1.2...v2.2.0
 [2.1.2]: https://github.com/AmirVoid12/pingflux/compare/v2.1.1...v2.1.2
